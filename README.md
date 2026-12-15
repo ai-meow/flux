@@ -1,12 +1,13 @@
 # Flux
 
-A fast, self-hosted media server and player. Films today; shows, music and an
+A fast, self-hosted media server and player. Films and shows today; music and an
 Android TV app next.
 
 - **Double subtitles**: any two languages at once, with size and timing controls.
 - **Picture-in-picture with subtitles**: the whole player moves into the floating window.
 - **Direct play first**: video is never re-encoded; only unsupported audio is converted on the fly.
-- **No scanning**: the library, metadata and artwork come from Radarr.
+- **Next episode by itself**: a show picks up at the right episode and plays on.
+- **No scanning**: the library, metadata and artwork come from Radarr and Sonarr.
 
 ## Layout
 
@@ -27,7 +28,7 @@ pnpm dev:web           # http://localhost:5173 with hot reload
 pnpm check             # everything CI runs
 ```
 
-The first visit creates the admin account. Radarr and the optional TMDB key are
+The first visit creates the admin account. Radarr, Sonarr and the optional TMDB key are
 then set in **Settings › Server**; `.env` (see `.env.example`) can provide their
 first values.
 

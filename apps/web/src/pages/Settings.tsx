@@ -178,20 +178,22 @@ function Server() {
 
 function ServerForm({ saved }: { saved: ServerSettings }) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ ...saved, radarrKey: "", tmdbKey: "" });
+  const [form, setForm] = useState({ ...saved, radarrKey: "", sonarrKey: "", tmdbKey: "" });
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch });
   const save = useMutation({
     mutationFn: () =>
       admin.saveSettings({
         radarrUrl: form.radarrUrl,
+        sonarrUrl: form.sonarrUrl,
         pathFrom: form.pathFrom,
         pathTo: form.pathTo,
         // A key field left empty keeps the saved key.
         radarrKey: form.radarrKey || undefined,
+        sonarrKey: form.sonarrKey || undefined,
         tmdbKey: form.tmdbKey || undefined,
       }),
     onSuccess: () => {
-      set({ radarrKey: "", tmdbKey: "" });
+      set({ radarrKey: "", sonarrKey: "", tmdbKey: "" });
       return queryClient.invalidateQueries();
     },
   });
@@ -206,7 +208,7 @@ function ServerForm({ saved }: { saved: ServerSettings }) {
     <>
       <Card title="Library">
         <form onSubmit={onSubmit}>
-          <p className="muted">Flux reads films, artwork and metadata from Radarr.</p>
+          <p className="muted">Flux reads films from Radarr and shows from Sonarr: files, artwork and metadata.</p>
           <Field label="Radarr address">
             <input
               type="url"
@@ -223,7 +225,23 @@ function ServerForm({ saved }: { saved: ServerSettings }) {
               autoComplete="off"
             />
           </Field>
-          <Field label="TMDB API key" hint={`Adds the title logos. ${keyHint(saved.tmdbKeySet)}`}>
+          <Field label="Sonarr address">
+            <input
+              type="url"
+              value={form.sonarrUrl}
+              onChange={(e) => set({ sonarrUrl: e.target.value })}
+              placeholder="http://localhost:8989"
+            />
+          </Field>
+          <Field label="Sonarr API key" hint={keyHint(saved.sonarrKeySet)}>
+            <input
+              type="password"
+              value={form.sonarrKey}
+              onChange={(e) => set({ sonarrKey: e.target.value })}
+              autoComplete="off"
+            />
+          </Field>
+          <Field label="TMDB API key" hint={`Adds the title logos of films. ${keyHint(saved.tmdbKeySet)}`}>
             <input
               type="password"
               value={form.tmdbKey}
@@ -232,8 +250,8 @@ function ServerForm({ saved }: { saved: ServerSettings }) {
             />
           </Field>
           <Field
-            label="Folder as Radarr sees it"
-            hint="Only when Radarr and Flux see the films under different folders."
+            label="Folder as Radarr and Sonarr see it"
+            hint="Only when they and Flux see the files under different folders."
           >
             <input value={form.pathFrom} onChange={(e) => set({ pathFrom: e.target.value })} placeholder="/media/" />
           </Field>
@@ -248,7 +266,7 @@ function ServerForm({ saved }: { saved: ServerSettings }) {
         </form>
       </Card>
       <Card title="Sync">
-        <p className="muted">Flux checks Radarr every 15 minutes.</p>
+        <p className="muted">Flux checks Radarr and Sonarr every 15 minutes.</p>
         <p className="actions">
           <button type="button" className="button" onClick={() => sync.mutate()}>
             Sync now

@@ -1,0 +1,34 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
+import { moviesQuery, showsQuery } from "../api";
+import { MovieGrid, ShowGrid } from "../components";
+
+export function Search() {
+  const [params] = useSearchParams();
+  const q = params.get("q") ?? "";
+  // The previous results stay on screen while the next ones load: no flicker while typing.
+  const movies = useQuery({ ...moviesQuery(q), placeholderData: keepPreviousData }).data;
+  const shows = useQuery({ ...showsQuery(q), placeholderData: keepPreviousData }).data;
+  if (!movies || !shows) return null;
+  if (!movies.length && !shows.length) return <p className="muted">Nothing found for “{q}”.</p>;
+  return (
+    <>
+      {shows.length > 0 && (
+        <section>
+          <h2>
+            Shows for “{q}” · {shows.length}
+          </h2>
+          <ShowGrid shows={shows} />
+        </section>
+      )}
+      {movies.length > 0 && (
+        <section>
+          <h2>
+            Movies for “{q}” · {movies.length}
+          </h2>
+          <MovieGrid movies={movies} />
+        </section>
+      )}
+    </>
+  );
+}

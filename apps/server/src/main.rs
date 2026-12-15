@@ -6,7 +6,12 @@ mod db;
 mod error;
 mod library;
 mod media;
+mod movies;
+mod playback;
+mod radarr;
 mod settings;
+mod shows;
+mod sonarr;
 mod subtitles;
 
 use std::{

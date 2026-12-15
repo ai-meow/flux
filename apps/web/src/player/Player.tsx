@@ -1,36 +1,39 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cuesQuery, type Media, type Movie, mediaQuery, movieQuery, type SubtitlePrefs, saveProgress } from "../api";
+import { cuesQuery, type Media, mediaQuery, type SubtitlePrefs, saveProgress } from "../api";
 import { clock, langName } from "../format";
 import { useSubtitlePrefs } from "../session";
-import { type PlayerMode, usePlayer } from "./context";
+import { type Playable, type PlayerMode, usePlayer } from "./context";
 import { SubtitlePanel } from "./SubtitlePanel";
 import { loadOffset, saveOffset, textAt, trackFor } from "./subtitles";
 
-export default function Player({ movieId, mode }: { movieId: number; mode: PlayerMode }) {
-  const movie = useQuery(movieQuery(movieId));
-  const media = useQuery(mediaQuery(movieId));
-  if (movie.error || media.error) return <p className="player-message">This film could not be opened.</p>;
-  if (!movie.data || !media.data) return <p className="player-message">Opening…</p>;
-  return <Playback movie={movie.data} media={media.data} mode={mode} />;
+interface Props {
+  item: Playable;
+  /** What plays when this one ends. */
+  next: Playable | undefined;
+  mode: PlayerMode;
+}
+
+export default function Player(props: Props) {
+  // Asked again each time: where the user left off is part of the answer.
+  const media = useQuery({ ...mediaQuery(props.item.videoId), staleTime: 0, refetchOnWindowFocus: false });
+  if (media.error) return <p className="player-message">This video could not be opened.</p>;
+  if (!media.data || media.isFetching) return <p className="player-message">Opening…</p>;
+  return <Playback {...props} media={media.data} />;
 }
 
 const SIZE_SCALE = { S: 0.8, M: 1, L: 1.25 } as const;
 
-function Playback({ movie, media, mode }: { movie: Movie; media: Media; mode: PlayerMode }) {
+function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const player = usePlayer();
   const queryClient = useQueryClient();
   const video = useRef<HTMLVideoElement>(null);
+  const { videoId } = item;
   const { duration, mode: playMode, reason } = media.playback;
   const remux = playMode === "remux";
-
-  // Where the film resumes, unless it was nearly finished.
-  const [resumeAt] = useState(() => {
-    const p = movie.progress?.position ?? 0;
-    return p > 30 && p < duration * 0.95 ? p : 0;
-  });
+  const [resumeAt] = useState(media.resumeAt);
   // A remuxed stream cannot be seeked: each seek asks the server for a new stream
-  // starting at `base`, and the film's clock is `base` plus the stream's own clock.
+  // starting at `base`, and the video's clock is `base` plus the stream's own clock.
   const [base, setBase] = useState(remux ? resumeAt : 0);
   const [audio, setAudio] = useState(0);
   const [time, setTime] = useState(resumeAt);
@@ -38,7 +41,7 @@ function Playback({ movie, media, mode }: { movie: Movie; media: Media; mode: Pl
   const [idle, setIdle] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
 
-  const src = remux ? `/api/movies/${movie.id}/remux?t=${base}&a=${audio}` : `/api/movies/${movie.id}/stream`;
+  const src = remux ? `/api/videos/${videoId}/remux?t=${base}&a=${audio}` : `/api/videos/${videoId}/stream`;
   const now = useCallback(() => base + (video.current?.currentTime ?? 0), [base]);
 
   const seek = useCallback(
@@ -58,18 +61,18 @@ function Playback({ movie, media, mode }: { movie: Movie; media: Media; mode: Pl
 
   // --- Subtitles -----------------------------------------------------------
   const [prefs, setPrefs] = useSubtitlePrefs();
-  const [offset, setOffset] = useState(() => loadOffset(movie.id));
+  const [offset, setOffset] = useState(() => loadOffset(videoId));
   const mainTrack = trackFor(media.subtitles, prefs.main);
   const secondTrack = trackFor(media.subtitles, prefs.second);
-  const mainCues = useQuery(cuesQuery(movie.id, mainTrack)).data;
-  const secondCues = useQuery(cuesQuery(movie.id, secondTrack)).data;
+  const mainCues = useQuery(cuesQuery(videoId, mainTrack)).data;
+  const secondCues = useQuery(cuesQuery(videoId, secondTrack)).data;
   const [lines, setLines] = useState({ main: "", second: "" });
 
   const updatePrefs = (patch: Partial<SubtitlePrefs>) => setPrefs({ ...prefs, ...patch });
   const updateOffset = (next: number) => {
     const rounded = Math.round(next * 10) / 10;
     setOffset(rounded);
-    saveOffset(movie.id, rounded);
+    saveOffset(videoId, rounded);
   };
 
   useEffect(() => {
@@ -92,8 +95,8 @@ function Playback({ movie, media, mode }: { movie: Movie; media: Media; mode: Pl
   // Kept in a ref so the last position is still known once the video is gone.
   const position = useRef(resumeAt);
   const persist = useCallback(() => {
-    if (position.current > 0) saveProgress(movie.id, { position: position.current, duration });
-  }, [movie.id, duration]);
+    if (position.current > 0) saveProgress(videoId, { position: position.current, duration });
+  }, [videoId, duration]);
 
   useEffect(() => {
     const timer = setInterval(() => !video.current?.paused && persist(), 10_000);
@@ -105,11 +108,10 @@ function Playback({ movie, media, mode }: { movie: Movie; media: Media; mode: Pl
 
   useEffect(
     () => () => {
-      // The home page and the film page show progress: refresh them on close.
-      void queryClient.invalidateQueries({ queryKey: ["home"] });
-      void queryClient.invalidateQueries({ queryKey: ["movie", movie.id] });
+      // The pages under the player show progress: refresh them on close.
+      for (const key of ["home", "movie", "show"]) void queryClient.invalidateQueries({ queryKey: [key] });
     },
-    [queryClient, movie.id],
+    [queryClient],
   );
 
   // Moving the video into or out of the picture-in-picture window pauses it.
@@ -176,6 +178,10 @@ function Playback({ movie, media, mode }: { movie: Movie; media: Media; mode: Pl
           position.current = now();
           setTime(position.current);
         }}
+        onEnded={() => {
+          persist();
+          player.next();
+        }}
         onPlay={() => setPaused(false)}
         onPause={() => {
           setPaused(true);
@@ -206,7 +212,8 @@ function Playback({ movie, media, mode }: { movie: Movie; media: Media; mode: Pl
           </button>
         )}
         <div className="stage-title">
-          <strong>{movie.title}</strong>
+          <strong>{item.title}</strong>
+          {item.detail && <span>{item.detail}</span>}
           {mode === "full" && <span>{remux ? `Converting sound on the fly (${reason})` : "Direct play"}</span>}
         </div>
         {mode !== "full" && (
@@ -257,6 +264,11 @@ function Playback({ movie, media, mode }: { movie: Movie; media: Media; mode: Pl
           <button type="button" className="round" aria-label="Forward 10 seconds" onClick={() => seek(now() + 10)}>
             +10
           </button>
+          {next && (
+            <button type="button" className="pill" title={next.detail ?? next.title} onClick={player.next}>
+              Next episode
+            </button>
+          )}
           <span className="spacer" />
           {mode === "full" && remux && media.audio.length > 1 && (
             <select

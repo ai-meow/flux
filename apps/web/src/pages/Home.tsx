@@ -1,34 +1,42 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { arrivingQuery, homeQuery, imageUrl } from "../api";
-import { Bar, Grid, ResumeCard, Title } from "../components";
-import { audio, quality, runtime, timeLeft } from "../format";
-import { usePlayer } from "../player/context";
+import { arrivingQuery, homeQuery, imageUrl, type MovieCard, type WatchItem } from "../api";
+import { Bar, itemLink, MovieGrid, ResumeCard, ShowGrid, Title, usePlayItem } from "../components";
+import { runtime, timeLeft } from "../format";
+
+const asItem = (movie: MovieCard): WatchItem => ({
+  kind: "movie",
+  id: movie.id,
+  videoId: movie.videoId,
+  title: movie.title,
+  hasLogo: movie.hasLogo,
+  detail: [movie.year, runtime(movie.runtime)].filter(Boolean).join(" · "),
+  image: imageUrl("movie", movie.id, "backdrop"),
+  progress: null,
+});
 
 export function Home() {
   const { data } = useQuery(homeQuery);
   const arriving = useQuery(arrivingQuery).data ?? [];
-  const player = usePlayer();
+  const play = usePlayItem();
   if (!data) return null;
 
   const [resume, ...others] = data.continue;
-  const hero = resume ?? data.recent[0];
+  const latest = data.recentMovies[0];
+  const hero = resume ?? (latest && asItem(latest));
 
   return (
     <>
       {hero && (
         <section className="hero">
-          <img src={imageUrl(hero.id, "backdrop")} alt="" />
+          <img src={hero.image} alt="" />
           <div className="hero-text">
-            <p className="eyebrow">{resume ? "Pick up where you left off" : "Just added"}</p>
-            <Title movie={hero} />
+            <p className="eyebrow">
+              {resume ? (resume.progress ? "Pick up where you left off" : "Next episode") : "Just added"}
+            </p>
+            <Title owner={hero.kind === "movie" ? "movie" : "show"} of={hero} />
             <p className="tags">
-              <span>{[hero.year, runtime(hero.runtime)].filter(Boolean).join(" · ")}</span>
-              {[quality(hero), audio(hero)].filter(Boolean).map((tag) => (
-                <span key={tag} className="tag">
-                  {tag}
-                </span>
-              ))}
+              <span>{hero.detail}</span>
             </p>
             {hero.progress && (
               <p className="hero-progress">
@@ -37,10 +45,10 @@ export function Home() {
               </p>
             )}
             <p className="actions">
-              <button type="button" className="button button-primary" onClick={() => player.play(hero.id)}>
-                {resume ? "Resume" : "Play"}
+              <button type="button" className="button button-primary" onClick={() => void play(hero)}>
+                {hero.progress ? "Resume" : "Play"}
               </button>
-              <Link to={`/movies/${hero.id}`} className="button" viewTransition>
+              <Link to={itemLink(hero)} className="button" viewTransition>
                 Details
               </Link>
             </p>
@@ -52,26 +60,34 @@ export function Home() {
         <section>
           <h2>Continue watching</h2>
           <div className="resume-row">
-            {others.map((movie) => (
-              <ResumeCard key={movie.id} movie={movie} />
+            {others.map((item) => (
+              <ResumeCard key={item.videoId} item={item} />
             ))}
           </div>
         </section>
       )}
 
       <section>
-        <h2>Recently added</h2>
-        <Grid movies={data.recent.filter((m) => m.id !== hero?.id)} />
+        <h2>Films just added</h2>
+        <MovieGrid movies={data.recentMovies.filter((m) => !(hero?.kind === "movie" && m.id === hero.id))} />
       </section>
+
+      {data.recentShows.length > 0 && (
+        <section>
+          <h2>Shows just added</h2>
+          <ShowGrid shows={data.recentShows} />
+        </section>
+      )}
 
       {arriving.length > 0 && (
         <section>
           <h2>Arriving</h2>
           <div className="arriving">
-            {arriving.map((item) => (
-              <article key={item.id}>
+            {arriving.map((item, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a download has no id of its own here
+              <article key={i}>
                 <p>
-                  <strong>{item.title ?? "Unknown film"}</strong>
+                  <strong>{item.title ?? "Unknown title"}</strong>
                   <span>{item.percent} %</span>
                 </p>
                 <Bar value={item.percent / 100} />

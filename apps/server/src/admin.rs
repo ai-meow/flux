@@ -152,6 +152,8 @@ pub async fn settings(AxumState(state): AxumState<State>) -> Json<Value> {
     Json(json!({
         "radarrUrl": s.radarr_url,
         "radarrKeySet": !s.radarr_key.is_empty(),
+        "sonarrUrl": s.sonarr_url,
+        "sonarrKeySet": !s.sonarr_key.is_empty(),
         "tmdbKeySet": !s.tmdb_key.is_empty(),
         "pathFrom": s.path_from,
         "pathTo": s.path_to,
@@ -164,21 +166,27 @@ pub struct SettingsChange {
     radarr_url: String,
     /// Absent keeps the saved key; an empty string removes it.
     radarr_key: Option<String>,
+    sonarr_url: String,
+    sonarr_key: Option<String>,
     tmdb_key: Option<String>,
     path_from: String,
     path_to: String,
 }
 
 pub async fn save_settings(AxumState(state): AxumState<State>, Json(change): Json<SettingsChange>) -> ApiResult<()> {
-    let url = change.radarr_url.trim().trim_end_matches('/');
-    if !(url.is_empty() || url.starts_with("http://") || url.starts_with("https://")) {
-        return Err(AppError::BadRequest(
-            "the Radarr address starts with http:// or https://",
-        ));
-    }
+    let address = |raw: &str| {
+        let url = raw.trim().trim_end_matches('/').to_owned();
+        let valid = url.is_empty() || url.starts_with("http://") || url.starts_with("https://");
+        valid
+            .then_some(url)
+            .ok_or(AppError::BadRequest("an address starts with http:// or https://"))
+    };
+    let (radarr_url, sonarr_url) = (address(&change.radarr_url)?, address(&change.sonarr_url)?);
     let old = state.settings();
     let new = Settings {
-        radarr_url: url.to_owned(),
+        radarr_url,
+        sonarr_url,
+        sonarr_key: change.sonarr_key.map_or(old.sonarr_key, |k| k.trim().to_owned()),
         radarr_key: change.radarr_key.map_or(old.radarr_key, |k| k.trim().to_owned()),
         tmdb_key: change.tmdb_key.map_or(old.tmdb_key.clone(), |k| k.trim().to_owned()),
         path_from: change.path_from.trim().to_owned(),

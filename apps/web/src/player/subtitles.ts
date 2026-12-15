@@ -22,14 +22,14 @@ export function textAt(cues: Cue[] | undefined, t: number): string {
 
 export const DEFAULT_PREFS: SubtitlePrefs = { main: null, second: null, size: "M" };
 
-/** Timing correction is a property of one film's files, so it is kept per film. */
-export function loadOffset(movieId: number): number {
-  return Number(localStorage.getItem(`flux.offset.${movieId}`)) || 0;
+/** Timing correction is a property of one video's files, so it is kept per video. */
+export function loadOffset(videoId: number): number {
+  return Number(localStorage.getItem(`flux.offset.${videoId}`)) || 0;
 }
 
-export function saveOffset(movieId: number, offset: number) {
-  if (offset) localStorage.setItem(`flux.offset.${movieId}`, String(offset));
-  else localStorage.removeItem(`flux.offset.${movieId}`);
+export function saveOffset(videoId: number, offset: number) {
+  if (offset) localStorage.setItem(`flux.offset.${videoId}`, String(offset));
+  else localStorage.removeItem(`flux.offset.${videoId}`);
 }
 
 export function trackFor(tracks: SubtitleTrack[], lang: string | null): string | null {

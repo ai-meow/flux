@@ -6,7 +6,7 @@ use std::{
 use rusqlite::Connection;
 
 /// Applied in order; `PRAGMA user_version` records how many have run.
-const MIGRATIONS: [&str; 4] = [
+const MIGRATIONS: [&str; 5] = [
     "CREATE TABLE IF NOT EXISTS movies (
         id            INTEGER PRIMARY KEY,   -- Radarr id
         tmdb_id       INTEGER,
@@ -83,6 +83,75 @@ const MIGRATIONS: [&str; 4] = [
         updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
         PRIMARY KEY (user_id, movie_id)
     );",
+    // Films and episodes are both played from a row in `videos`, which owns the file and its progress.
+    "CREATE TABLE videos (
+        id             INTEGER PRIMARY KEY,
+        path           TEXT NOT NULL UNIQUE,
+        size           INTEGER,
+        resolution     TEXT,
+        video_codec    TEXT,
+        audio_codec    TEXT,
+        audio_channels REAL,
+        probe          TEXT                  -- ffprobe JSON, filled on first open
+    );
+    INSERT INTO videos (path, size, resolution, video_codec, audio_codec, audio_channels, probe)
+        SELECT path, size, resolution, video_codec, audio_codec, audio_channels, probe FROM movies;
+    ALTER TABLE movies ADD COLUMN video_id INTEGER REFERENCES videos(id);
+    UPDATE movies SET video_id = (SELECT id FROM videos WHERE videos.path = movies.path);
+    ALTER TABLE movies DROP COLUMN path;
+    ALTER TABLE movies DROP COLUMN size;
+    ALTER TABLE movies DROP COLUMN resolution;
+    ALTER TABLE movies DROP COLUMN video_codec;
+    ALTER TABLE movies DROP COLUMN audio_codec;
+    ALTER TABLE movies DROP COLUMN audio_channels;
+    ALTER TABLE movies DROP COLUMN probe;
+    CREATE TABLE progress_by_video (
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        video_id    INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+        position_s  REAL NOT NULL,
+        duration_s  REAL NOT NULL,
+        updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (user_id, video_id)
+    );
+    INSERT INTO progress_by_video
+        SELECT p.user_id, m.video_id, p.position_s, p.duration_s, p.updated_at
+        FROM progress p JOIN movies m ON m.id = p.movie_id;
+    DROP TABLE progress;
+    ALTER TABLE progress_by_video RENAME TO progress;
+    CREATE TABLE shows (
+        id            INTEGER PRIMARY KEY,   -- Sonarr id
+        tvdb_id       INTEGER,
+        imdb_id       TEXT,
+        title         TEXT NOT NULL,
+        sort_title    TEXT NOT NULL,
+        year          INTEGER,
+        overview      TEXT,
+        runtime_min   INTEGER,
+        certification TEXT,
+        network       TEXT,
+        status        TEXT,
+        genres        TEXT NOT NULL DEFAULT '[]',
+        rating        REAL,
+        added_at      TEXT,
+        poster_url    TEXT,
+        backdrop_url  TEXT,
+        logo_url      TEXT
+    );
+    CREATE TABLE episodes (
+        id           INTEGER PRIMARY KEY,    -- Sonarr id
+        show_id      INTEGER NOT NULL REFERENCES shows(id) ON DELETE CASCADE,
+        video_id     INTEGER NOT NULL REFERENCES videos(id),
+        season       INTEGER NOT NULL,
+        number       INTEGER NOT NULL,
+        title        TEXT,
+        overview     TEXT,
+        air_date     TEXT,
+        runtime_min  INTEGER,
+        still_url    TEXT
+    );
+    CREATE INDEX episodes_show ON episodes(show_id, season, number);
+    CREATE INDEX episodes_video ON episodes(video_id);
+    CREATE INDEX movies_video ON movies(video_id);",
 ];
 
 /// One connection behind a mutex: a single writer by construction.

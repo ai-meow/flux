@@ -3,6 +3,9 @@ import { Link, NavLink, Route, Routes, useNavigate, useSearchParams } from "reac
 import { Home } from "./pages/Home";
 import { MoviePage } from "./pages/MoviePage";
 import { Movies } from "./pages/Movies";
+import { Search } from "./pages/Search";
+import { ShowPage } from "./pages/ShowPage";
+import { Shows } from "./pages/Shows";
 import { useUser } from "./session";
 
 const Settings = lazy(() => import("./pages/Settings"));
@@ -22,8 +25,11 @@ export function App() {
           <NavLink to="/movies" viewTransition>
             Movies
           </NavLink>
+          <NavLink to="/shows" viewTransition>
+            Shows
+          </NavLink>
         </nav>
-        <Search />
+        <SearchBox />
         <Link to="/settings" className="account" aria-label={`Settings for ${user.name}`}>
           <span aria-hidden="true">{user.name.charAt(0).toUpperCase()}</span>
           {user.name}
@@ -35,6 +41,9 @@ export function App() {
             <Route path="/" element={<Home />} />
             <Route path="/movies" element={<Movies />} />
             <Route path="/movies/:id" element={<MoviePage />} />
+            <Route path="/shows" element={<Shows />} />
+            <Route path="/shows/:id" element={<ShowPage />} />
+            <Route path="/search" element={<Search />} />
             <Route path="/settings/*" element={<Settings />} />
           </Routes>
         </Suspense>
@@ -44,19 +53,19 @@ export function App() {
 }
 
 /** Searches as you type: results follow the box, no need to press Enter. */
-function Search() {
+function SearchBox() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   return (
     <search className="search">
       <input
         type="search"
-        aria-label="Search films, people and themes"
-        placeholder="Search films, people, themes"
+        aria-label="Search films, shows, people and themes"
+        placeholder="Search films, shows, people"
         defaultValue={params.get("q") ?? ""}
         onChange={(e) => {
           const q = e.currentTarget.value;
-          navigate(q ? `/movies?q=${encodeURIComponent(q)}` : "/movies", { replace: true });
+          navigate(q ? `/search?q=${encodeURIComponent(q)}` : "/", { replace: true });
         }}
       />
     </search>

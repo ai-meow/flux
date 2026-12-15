@@ -1,6 +1,6 @@
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { type PlayerApi, PlayerContext, type PlayerMode } from "./context";
+import { type Playable, type PlayerApi, PlayerContext, type PlayerMode } from "./context";
 
 // The player is the heaviest part of the app and is not needed to browse.
 const Player = lazy(() => import("./Player"));
@@ -33,12 +33,12 @@ async function openPipWindow(): Promise<Window | null> {
 }
 
 /**
- * The player lives above the router, in an element of its own, so the film
+ * The player lives above the router, in an element of its own, so the video
  * keeps playing while the pages under it change, and the whole player
  * (subtitles and controls included) can move into a picture-in-picture window.
  */
 export function PlayerProvider({ children }: { children: ReactNode }) {
-  const [movieId, setMovieId] = useState<number | null>(null);
+  const [playing, setPlaying] = useState<{ queue: Playable[]; index: number } | null>(null);
   const [mode, setModeState] = useState<PlayerMode>("full");
   const host = useMemo(() => document.createElement("div"), []);
   const pipWindow = useRef<Window | null>(null);
@@ -74,15 +74,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo<PlayerApi>(
     () => ({
-      play: (id) => {
-        setMovieId(id);
+      play: (queue, index = 0) => {
+        setPlaying({ queue, index });
         setMode("full");
       },
+      next: () =>
+        setPlaying((now) => (now && now.index + 1 < now.queue.length ? { ...now, index: now.index + 1 } : now)),
       setMode,
       close: () => {
         pipWindow.current?.close();
         dock();
-        setMovieId(null);
+        setPlaying(null);
       },
     }),
     [setMode, dock],
@@ -93,18 +95,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [host, mode]);
 
   useEffect(() => {
-    if (movieId === null) host.remove();
+    if (!playing) host.remove();
     else if (!host.isConnected) document.body.append(host);
     return () => host.remove();
-  }, [host, movieId]);
+  }, [host, playing]);
 
+  const item = playing?.queue[playing.index];
   return (
     <PlayerContext value={api}>
       {children}
-      {movieId !== null &&
+      {item &&
         createPortal(
           <Suspense fallback={<p className="player-message">Opening…</p>}>
-            <Player key={movieId} movieId={movieId} mode={mode} />
+            <Player key={item.videoId} item={item} next={playing?.queue[playing.index + 1]} mode={mode} />
           </Suspense>,
           host,
         )}

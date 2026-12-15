@@ -9,6 +9,8 @@ use rusqlite::Connection;
 pub struct Settings {
     pub radarr_url: String,
     pub radarr_key: String,
+    pub sonarr_url: String,
+    pub sonarr_key: String,
     /// Optional: adds title logos, which Radarr rarely has.
     pub tmdb_key: String,
     /// Rewrites a path as Radarr sees it (`path_from…`) into one this process can open (`path_to…`).
@@ -36,6 +38,8 @@ impl Settings {
         Ok(Self {
             radarr_url: value("radarr_url", "FLUX_RADARR_URL").trim_end_matches('/').to_owned(),
             radarr_key: value("radarr_key", "FLUX_RADARR_KEY"),
+            sonarr_url: value("sonarr_url", "FLUX_SONARR_URL").trim_end_matches('/').to_owned(),
+            sonarr_key: value("sonarr_key", "FLUX_SONARR_KEY"),
             tmdb_key: value("tmdb_key", "FLUX_TMDB_KEY"),
             path_from: stored.get("path_from").cloned().unwrap_or(env_from),
             path_to: stored.get("path_to").cloned().unwrap_or(env_to),
@@ -47,6 +51,8 @@ impl Settings {
         for (key, value) in [
             ("radarr_url", &self.radarr_url),
             ("radarr_key", &self.radarr_key),
+            ("sonarr_url", &self.sonarr_url),
+            ("sonarr_key", &self.sonarr_key),
             ("tmdb_key", &self.tmdb_key),
             ("path_from", &self.path_from),
             ("path_to", &self.path_to),
