@@ -75,8 +75,23 @@ async fn main() -> anyhow::Result<()> {
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!("flux listening on http://0.0.0.0:{port}");
-    axum::serve(listener, api::router(state)).await?;
+    // No draining: a video stream would hold the server open, and SQLite is safe to stop at any time.
+    tokio::select! {
+        served = axum::serve(listener, api::router(state)) => served?,
+        () = stop_signal() => tracing::info!("stopping"),
+    }
     Ok(())
+}
+
+/// Resolves on Ctrl-C or on `docker stop`. As the first process of a container,
+/// the server would otherwise ignore the request and be killed ten seconds later.
+async fn stop_signal() {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate()).expect("the terminate signal can be listened to");
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminate.recv() => {}
+    }
 }
 
 /// The data folder holds password hashes and API keys: only this user may read it.

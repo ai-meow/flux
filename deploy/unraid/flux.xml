@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>flux</Name>
+  <Repository>ghcr.io/ai-meow/flux:latest</Repository>
+  <Registry>https://github.com/ai-meow/flux/pkgs/container/flux</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/ai-meow/flux/issues</Support>
+  <Project>https://github.com/ai-meow/flux</Project>
+  <Overview>A fast media server and player for the films and shows that Radarr and Sonarr manage. Two subtitle languages at once, picture-in-picture with subtitles, direct play first: video is never re-encoded. The first visit creates the admin account; Radarr and Sonarr are then set in Settings, Server.</Overview>
+  <Category>MediaServer:Video MediaApp:Video</Category>
+  <WebUI>http://[IP]:[PORT:4680]/</WebUI>
+  <Icon/>
+  <ExtraParams>--memory=1g --cpus=2</ExtraParams>
+  <Config Name="Web interface" Target="4680" Default="4680" Mode="tcp" Description="" Type="Port" Display="always" Required="true" Mask="false">4680</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/flux" Mode="rw" Description="Database, artwork and subtitle caches." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/flux</Config>
+  <Config Name="Media" Target="/media" Default="/mnt/user/media" Mode="ro" Description="The folder that holds films and shows, read-only. Mount it at the path Radarr and Sonarr use for it, so no path mapping is needed." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/media</Config>
+</Container>
