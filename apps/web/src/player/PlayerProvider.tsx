@@ -1,7 +1,9 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type PlayerApi, PlayerContext, type PlayerMode } from "./context";
-import { Player } from "./Player";
+
+// The player is the heaviest part of the app and is not needed to browse.
+const Player = lazy(() => import("./Player"));
 
 interface DocumentPictureInPicture {
   requestWindow(options: { width: number; height: number }): Promise<Window>;
@@ -99,7 +101,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   return (
     <PlayerContext value={api}>
       {children}
-      {movieId !== null && createPortal(<Player key={movieId} movieId={movieId} mode={mode} />, host)}
+      {movieId !== null &&
+        createPortal(
+          <Suspense fallback={<p className="player-message">Opening…</p>}>
+            <Player key={movieId} movieId={movieId} mode={mode} />
+          </Suspense>,
+          host,
+        )}
     </PlayerContext>
   );
 }

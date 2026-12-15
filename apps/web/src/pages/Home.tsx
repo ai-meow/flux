@@ -40,7 +40,7 @@ export function Home() {
               <button type="button" className="button button-primary" onClick={() => player.play(hero.id)}>
                 {resume ? "Resume" : "Play"}
               </button>
-              <Link to={`/movies/${hero.id}`} className="button">
+              <Link to={`/movies/${hero.id}`} className="button" viewTransition>
                 Details
               </Link>
             </p>

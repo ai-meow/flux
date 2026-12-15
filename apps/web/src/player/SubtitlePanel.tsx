@@ -1,6 +1,5 @@
-import type { SubtitleTrack } from "../api";
+import type { SubtitlePrefs, SubtitleTrack } from "../api";
 import { langCode, langName } from "../format";
-import type { SubtitlePrefs, SubtitleSize } from "./subtitles";
 
 interface Props {
   tracks: SubtitleTrack[];
@@ -11,7 +10,7 @@ interface Props {
   onClose: () => void;
 }
 
-const SIZES: SubtitleSize[] = ["S", "M", "L"];
+const SIZES: SubtitlePrefs["size"][] = ["S", "M", "L"];
 
 export function SubtitlePanel({ tracks, prefs, offset, onPrefs, onOffset, onClose }: Props) {
   // One choice per language: the first text track wins.

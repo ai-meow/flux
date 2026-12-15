@@ -255,6 +255,9 @@ main > section {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* A long library only lays out the posters near the screen. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }
 
 .poster img {
@@ -495,6 +498,159 @@ main > .detail {
 .chips .tag {
   padding: 4px 12px;
   border-radius: 999px;
+}
+
+/* --- Sign-in and settings ------------------------------------------------ */
+
+.signin {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(380px, calc(100vw - 32px));
+  margin: 12vh auto 0;
+}
+
+.signin h1 {
+  font-size: 32px;
+}
+
+.signin label,
+.card label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.signin input,
+.card input:not([type="checkbox"]),
+.card select {
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 15px;
+}
+
+.card input:not([type="checkbox"]),
+.card select {
+  background: var(--bg);
+}
+
+.card label small,
+.accounts small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.card label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.error {
+  color: var(--accent);
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.account span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+main > .settings {
+  gap: 24px;
+  max-width: 720px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.tabs a {
+  padding: 12px 16px;
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.tabs a.active {
+  background: var(--raised);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.card,
+.card form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card {
+  padding: 24px;
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+
+.card h2 {
+  font-size: 20px;
+}
+
+.card .actions {
+  align-items: center;
+}
+
+.card .button {
+  height: 44px;
+  padding: 0 18px;
+}
+
+.accounts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.accounts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.accounts li:last-child {
+  border-bottom: 0;
+}
+
+.accounts li > span {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
 }
 
 /* --- Player -------------------------------------------------------------- */

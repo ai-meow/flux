@@ -115,24 +115,38 @@ fn non_empty(text: &Option<String>) -> Option<&str> {
 }
 
 pub async fn radarr_get(state: &State, path: &str) -> anyhow::Result<reqwest::Response> {
-    let url = format!("{}/api/v3/{path}", state.cfg.radarr_url);
+    let settings = state.settings();
+    anyhow::ensure!(
+        !settings.radarr_url.is_empty() && !settings.radarr_key.is_empty(),
+        "Radarr is not set up yet"
+    );
+    let url = format!("{}/api/v3/{path}", settings.radarr_url);
     Ok(state
         .http
         .get(url)
-        .header("X-Api-Key", &state.cfg.radarr_key)
+        .header("X-Api-Key", settings.radarr_key)
         .send()
         .await?
         .error_for_status()?)
 }
 
-pub async fn sync_movies(state: &State) -> anyhow::Result<usize> {
+/// One full pass: films, then cast and crew, then title logos.
+pub async fn sync(state: &State) -> anyhow::Result<String> {
+    let movies = sync_movies(state).await?;
+    let credits = sync_credits(state).await?;
+    let logos = sync_logos(state).await?;
+    Ok(format!("{movies} films, {credits} new cast lists, {logos} new logos"))
+}
+
+async fn sync_movies(state: &State) -> anyhow::Result<usize> {
     let movies: Vec<RadarrMovie> = radarr_get(state, "movie").await?.json().await?;
+    let settings = state.settings();
     let rows: Vec<MovieRow> = movies
         .into_iter()
         .filter_map(|mut movie| {
             let file = movie.movie_file.take()?;
             Some(MovieRow {
-                path: state.cfg.local_path(&file.path),
+                path: settings.local_path(&file.path),
                 size: file.size,
                 info: file.media_info,
                 movie,
@@ -217,7 +231,7 @@ const CREW_JOBS: [&str; 5] = [
 const CAST_SHOWN: usize = 20;
 
 /// Fetches cast and crew for films that do not have them yet. Returns how many were filled.
-pub async fn sync_credits(state: &State) -> anyhow::Result<usize> {
+async fn sync_credits(state: &State) -> anyhow::Result<usize> {
     let pending: Vec<i64> = state
         .db
         .call(|conn| {
@@ -265,8 +279,11 @@ pub async fn sync_credits(state: &State) -> anyhow::Result<usize> {
 }
 
 /// Looks up a title logo on TMDB for films not checked yet. Returns how many have one.
-pub async fn sync_logos(state: &State) -> anyhow::Result<usize> {
-    let Some(key) = &state.cfg.tmdb_key else { return Ok(0) };
+async fn sync_logos(state: &State) -> anyhow::Result<usize> {
+    let key = state.settings().tmdb_key;
+    if key.is_empty() {
+        return Ok(0);
+    }
     let pending: Vec<(i64, i64)> = state
         .db
         .call(|conn| {

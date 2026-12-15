@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { imageUrl, type Movie, movieQuery, personImageUrl } from "../api";
+import { imageUrl, type Movie, mediaQuery, movieQuery, personImageUrl } from "../api";
 import { Title } from "../components";
 import { audio, langName, quality, runtime } from "../format";
 import { usePlayer } from "../player/context";
@@ -15,12 +15,14 @@ const search = (q: string) => `/movies?q=${encodeURIComponent(q)}`;
 export function MoviePage() {
   const id = Number(useParams().id);
   const { data: movie, error } = useQuery(movieQuery(id));
+  // Fetched alongside, so pressing Play does not wait for it.
+  const media = useQuery(mediaQuery(id)).data;
   const player = usePlayer();
   if (error) return <p className="muted">This film is not in the library.</p>;
   if (!movie) return null;
 
   const resumable = movie.progress && movie.progress.position > 30;
-  const languages = [...new Set(movie.subtitles.map((t) => langName(t.lang)))];
+  const languages = [...new Set(media?.subtitles.map((t) => langName(t.lang)))];
   const directors = movie.crew.filter((p) => p.role === "Director");
   const crew = Object.entries(Object.groupBy(movie.crew, (p) => p.role ?? ""));
 
@@ -71,16 +73,18 @@ export function MoviePage() {
             <dt>Video</dt>
             <dd>
               {quality(movie)}
-              <em>
-                {movie.playback.mode === "direct"
-                  ? "Direct play"
-                  : `Sound converted on the fly (${movie.playback.reason})`}
-              </em>
+              {media && (
+                <em>
+                  {media.playback.mode === "direct"
+                    ? "Direct play"
+                    : `Sound converted on the fly (${media.playback.reason})`}
+                </em>
+              )}
             </dd>
             <dt>Audio</dt>
             <dd>{[audio(movie), movie.originalLanguage].filter(Boolean).join(" · ") || "Unknown"}</dd>
             <dt>Subtitles</dt>
-            <dd>{languages.length ? languages.join(", ") : "None"}</dd>
+            <dd>{media ? languages.join(", ") || "None" : "…"}</dd>
             {crew
               .filter(([job]) => job !== "Director")
               .map(([job, people]) => (

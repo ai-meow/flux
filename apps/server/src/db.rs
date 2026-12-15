@@ -6,7 +6,7 @@ use std::{
 use rusqlite::Connection;
 
 /// Applied in order; `PRAGMA user_version` records how many have run.
-const MIGRATIONS: [&str; 3] = [
+const MIGRATIONS: [&str; 4] = [
     "CREATE TABLE IF NOT EXISTS movies (
         id            INTEGER PRIMARY KEY,   -- Radarr id
         tmdb_id       INTEGER,
@@ -57,6 +57,32 @@ const MIGRATIONS: [&str; 3] = [
     CREATE INDEX credits_person ON credits(person_id);",
     "ALTER TABLE movies ADD COLUMN logo_url TEXT;           -- the title drawn as an image
     ALTER TABLE movies ADD COLUMN logo_synced INTEGER NOT NULL DEFAULT 0;",
+    "CREATE TABLE users (
+        id            INTEGER PRIMARY KEY,
+        name          TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        password_hash TEXT NOT NULL,             -- Argon2id
+        role          TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+        prefs         TEXT NOT NULL DEFAULT '{}',
+        disabled      INTEGER NOT NULL DEFAULT 0,
+        created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE sessions (
+        token_hash  TEXT PRIMARY KEY,            -- SHA-256 of the cookie, never the cookie itself
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        expires_at  TEXT NOT NULL
+    );
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    -- Progress becomes per user; what was recorded before accounts existed has no owner.
+    DROP TABLE progress;
+    CREATE TABLE progress (
+        user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        movie_id    INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+        position_s  REAL NOT NULL,
+        duration_s  REAL NOT NULL,
+        updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (user_id, movie_id)
+    );",
 ];
 
 /// One connection behind a mutex: a single writer by construction.
