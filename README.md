@@ -39,12 +39,13 @@ Every push to `main` publishes `ghcr.io/ai-meow/flux:latest` (linux/amd64); a `v
 
 ```sh
 docker run -d --name flux --restart unless-stopped -p 4680:4680 \
-  -v /path/to/flux-data:/data -v /path/to/media:/media:ro \
+  -v /path/to/flux-data:/data \
+  -v /path/to/movies:/media/movies:ro -v /path/to/tvshows:/media/tvshows:ro \
   ghcr.io/ai-meow/flux:latest
 ```
 
 - The server runs as `99:100` (Unraid's `nobody:users`): `/data` must be writable by it, or pass `--user`.
-- Media is only read. Mount it at the path Radarr and Sonarr report, and no path mapping is needed.
+- Media is only read. Mount each folder at the path Radarr and Sonarr report, and no path mapping is needed.
 - ffmpeg is in the image. Nothing else to install.
 
 On Unraid, copy `deploy/unraid/flux.xml` to `/boot/config/plugins/dockerMan/templates-user/my-flux.xml`,
