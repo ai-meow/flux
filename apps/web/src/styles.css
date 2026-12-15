@@ -554,7 +554,7 @@ main > .detail {
 }
 
 .error {
-  color: var(--accent);
+  color: var(--danger);
 }
 
 .account {
@@ -579,25 +579,50 @@ main > .detail {
 }
 
 main > .settings {
-  gap: 24px;
-  max-width: 720px;
+  flex-flow: row wrap;
+  align-items: flex-start;
+  gap: 24px 40px;
+  padding-top: 16px;
 }
 
-.tabs {
+.settings-nav {
   display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
   gap: 4px;
+  max-width: 280px;
 }
 
-.tabs a {
+.settings-nav a {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: 12px 16px;
-  border-radius: 999px;
-  color: var(--muted);
+  border-left: 2px solid transparent;
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
 }
 
-.tabs a.active {
-  background: var(--raised);
-  color: var(--text);
-  font-weight: 600;
+.settings-nav a:hover {
+  background: var(--panel);
+}
+
+.settings-nav a.active {
+  border-left-color: var(--accent);
+  background: var(--panel);
+}
+
+.settings-nav small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.settings-body {
+  display: flex;
+  flex: 999 1 420px;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+  max-width: 820px;
 }
 
 .card,
@@ -611,6 +636,7 @@ main > .settings {
   padding: 24px;
   border-radius: var(--radius-panel);
   background: var(--panel);
+  overflow-x: auto;
 }
 
 .card h2 {
@@ -627,30 +653,67 @@ main > .settings {
 }
 
 .accounts {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
 }
 
-.accounts li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
+.accounts th {
+  padding: 0 12px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-.accounts li:last-child {
-  border-bottom: 0;
+.accounts td {
+  padding: 8px 12px;
+  white-space: nowrap;
 }
 
-.accounts li > span {
-  display: flex;
-  flex: 1 1 140px;
-  flex-direction: column;
+.accounts tbody tr:nth-child(odd) {
+  background: var(--raised);
+}
+
+.accounts td:first-child {
+  border-radius: var(--radius-control) 0 0 var(--radius-control);
+}
+
+.accounts td:last-child {
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+}
+
+.accounts .row-actions {
+  text-align: right;
+}
+
+/* Quiet actions inside a row; the destructive one is the only coloured one. */
+.link {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  color: var(--text);
+}
+
+.link-danger,
+.link-danger:hover {
+  color: var(--danger);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* --- Player -------------------------------------------------------------- */

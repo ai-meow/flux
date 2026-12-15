@@ -7,23 +7,32 @@ import { ErrorLine, useSubtitlePrefs, useUser } from "../session";
 
 const LANGUAGES = ["fr", "en", "ko", "it", "es", "de", "ja"];
 
+const SECTIONS = [
+  { to: "/settings", title: "You", about: "Subtitles, password, sign out", adminOnly: false },
+  { to: "/settings/server", title: "Server", about: "Library source and API keys", adminOnly: true },
+  { to: "/settings/accounts", title: "Accounts", about: "Who can use Flux, and as what", adminOnly: true },
+];
+
 /** Personal settings for everyone; server and account management for admins. */
 export default function Settings() {
   const user = useUser();
   return (
     <section className="settings">
-      <nav className="tabs" aria-label="Settings">
-        <NavLink to="/settings" end>
-          You
-        </NavLink>
-        {user.admin && <NavLink to="/settings/server">Server</NavLink>}
-        {user.admin && <NavLink to="/settings/accounts">Accounts</NavLink>}
+      <nav className="settings-nav" aria-label="Settings">
+        {SECTIONS.filter((section) => user.admin || !section.adminOnly).map(({ to, title, about }) => (
+          <NavLink key={to} to={to} end>
+            <strong>{title}</strong>
+            <small>{about}</small>
+          </NavLink>
+        ))}
       </nav>
-      <Routes>
-        <Route index element={<You />} />
-        {user.admin && <Route path="server" element={<Server />} />}
-        {user.admin && <Route path="accounts" element={<Accounts />} />}
-      </Routes>
+      <div className="settings-body">
+        <Routes>
+          <Route index element={<You />} />
+          {user.admin && <Route path="server" element={<Server />} />}
+          {user.admin && <Route path="accounts" element={<Accounts />} />}
+        </Routes>
+      </div>
     </section>
   );
 }
@@ -273,46 +282,64 @@ function Accounts() {
   return (
     <>
       <Card title="Accounts">
-        <ul className="accounts">
-          {accounts.map((account) => (
-            <li key={account.id}>
-              <span>
-                <strong>{account.name}</strong>
-                <small>
-                  {[account.admin ? "Admin" : "Member", account.disabled && "disabled"].filter(Boolean).join(", ")}
-                </small>
-              </span>
-              <button type="button" className="button" onClick={() => resetPassword(account)}>
-                New password
-              </button>
-              <button
-                type="button"
-                className="button"
-                onClick={() => change.mutate({ id: account.id, admin: !account.admin })}
-              >
-                {account.admin ? "Make member" : "Make admin"}
-              </button>
-              <button
-                type="button"
-                className="button"
-                onClick={() => change.mutate({ id: account.id, disabled: !account.disabled })}
-              >
-                {account.disabled ? "Enable" : "Disable"}
-              </button>
-              {account.id !== me.id && (
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() =>
-                    window.confirm(`Delete ${account.name} and their watch history?`) && remove.mutate(account.id)
-                  }
-                >
-                  Delete
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <table className="accounts">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {accounts.map((account) => (
+              <tr key={account.id}>
+                <td>
+                  <strong>{account.name}</strong>
+                  {account.id === me.id && <small> (you)</small>}
+                </td>
+                <td>
+                  <select
+                    aria-label={`Role of ${account.name}`}
+                    value={account.admin ? "admin" : "member"}
+                    onChange={(e) => change.mutate({ id: account.id, admin: e.target.value === "admin" })}
+                  >
+                    <option value="admin">Admin</option>
+                    <option value="member">Member</option>
+                  </select>
+                </td>
+                <td>
+                  <select
+                    aria-label={`Status of ${account.name}`}
+                    value={account.disabled ? "disabled" : "active"}
+                    onChange={(e) => change.mutate({ id: account.id, disabled: e.target.value === "disabled" })}
+                  >
+                    <option value="active">Active</option>
+                    <option value="disabled">Disabled</option>
+                  </select>
+                </td>
+                <td className="row-actions">
+                  <button type="button" className="link" onClick={() => resetPassword(account)}>
+                    New password
+                  </button>
+                  {account.id !== me.id && (
+                    <button
+                      type="button"
+                      className="link link-danger"
+                      onClick={() =>
+                        window.confirm(`Delete ${account.name} and their watch history?`) && remove.mutate(account.id)
+                      }
+                    >
+                      Delete
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <ErrorLine error={change.error ?? remove.error} />
       </Card>
       <NewAccount onCreated={refresh} />
