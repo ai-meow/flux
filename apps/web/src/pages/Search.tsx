@@ -10,14 +10,16 @@ export function Search() {
   const movies = useQuery({ ...moviesQuery(q), placeholderData: keepPreviousData }).data;
   const shows = useQuery({ ...showsQuery(q), placeholderData: keepPreviousData }).data;
   if (!movies || !shows) return null;
-  if (!movies.length && !shows.length) return <p className="muted">Nothing found for “{q}”.</p>;
+  if (!movies.length && !shows.length)
+    return <p className="muted">Nothing found for “{q}”. Try a title, a person or a theme.</p>;
   return (
     <>
       <title>{`${q} · Flux`}</title>
       {shows.length > 0 && (
         <section>
           <h2>
-            Shows for “{q}” · {shows.length}
+            Shows for <mark>{q}</mark>
+            <small>{shows.length}</small>
           </h2>
           <ShowGrid shows={shows} />
         </section>
@@ -25,7 +27,8 @@ export function Search() {
       {movies.length > 0 && (
         <section>
           <h2>
-            Movies for “{q}” · {movies.length}
+            Movies for <mark>{q}</mark>
+            <small>{movies.length}</small>
           </h2>
           <MovieGrid movies={movies} />
         </section>

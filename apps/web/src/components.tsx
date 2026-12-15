@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { ChevronLeft } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { imageUrl, type MovieCard, movieQuery, type Show, type ShowCard, showQuery, type WatchItem } from "./api";
 import { episodeLabel, runtime, timeLeft } from "./format";
@@ -12,7 +13,9 @@ export function MoviePoster({ movie }: { movie: MovieCard }) {
   const warm = () => void queryClient.prefetchQuery(movieQuery(movie.id));
   return (
     <Link to={`/movies/${movie.id}`} className="poster" viewTransition onPointerEnter={warm} onFocus={warm}>
-      <img src={imageUrl("movie", movie.id, "poster")} alt="" loading="lazy" decoding="async" />
+      <span className="poster-art">
+        <img src={imageUrl("movie", movie.id, "poster")} alt="" loading="lazy" decoding="async" />
+      </span>
       <strong>{movie.title}</strong>
       <span>{detailOf([movie.year, runtime(movie.runtime), movie.ratings.imdb?.toFixed(1)])}</span>
     </Link>
@@ -24,7 +27,9 @@ export function ShowPoster({ show }: { show: ShowCard }) {
   const warm = () => void queryClient.prefetchQuery(showQuery(show.id));
   return (
     <Link to={`/shows/${show.id}`} className="poster" viewTransition onPointerEnter={warm} onFocus={warm}>
-      <img src={imageUrl("show", show.id, "poster")} alt="" loading="lazy" decoding="async" />
+      <span className="poster-art">
+        <img src={imageUrl("show", show.id, "poster")} alt="" loading="lazy" decoding="async" />
+      </span>
       <strong>{show.title}</strong>
       <span>{detailOf([show.year, seasonCount(show.seasons), show.rating?.toFixed(1)])}</span>
     </Link>
@@ -111,9 +116,7 @@ export function Back({ to, label }: { to: string; label: string }) {
         navigate(-1);
       }}
     >
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M15 5l-7 7 7 7" />
-      </svg>
+      <ChevronLeft aria-hidden="true" />
       {cameFromApp ? "Back" : label}
     </Link>
   );

@@ -4,6 +4,9 @@
   scrollbar-color: var(--line-strong) var(--bg);
   /* One pace for every hover and press, so the app answers as a whole. */
   --quick: 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Pictures settle slowly under the pointer and let go faster. */
+  --settle: 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+  --release: 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
   --accent-lit: color-mix(in oklab, var(--accent), var(--text) 35%);
 }
 
@@ -64,6 +67,8 @@ button:active:not(:disabled),
 @media (prefers-reduced-motion: reduce) {
   :root {
     --quick: 0s;
+    --settle: 0s;
+    --release: 0s;
   }
 }
 
@@ -98,6 +103,20 @@ h2 {
 
 h2 {
   font-size: 24px;
+}
+
+/* What was searched for stands out; how many were found steps back. */
+h2 mark {
+  background: none;
+  color: var(--accent);
+}
+
+h2 small {
+  margin-left: 10px;
+  color: var(--muted);
+  font: 500 15px var(--body);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 p {
@@ -158,13 +177,54 @@ main {
 }
 
 .search {
+  position: relative;
+  display: flex;
   flex: 1 1 240px;
+  align-items: center;
+}
+
+.search > svg {
+  position: absolute;
+  left: 14px;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.search button {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+}
+
+.search button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.search button svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* The field has its own clear button. */
+.search input::-webkit-search-cancel-button {
+  display: none;
 }
 
 .search input {
   width: 100%;
   height: 44px;
-  padding: 0 16px;
+  padding: 0 44px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
@@ -223,34 +283,30 @@ main > section {
   background: var(--accent-lit);
 }
 
+/* The way back sits on the cover itself, top left, where a hand expects it. */
 .back {
+  position: absolute;
+  top: clamp(12px, 1.6vw, 20px);
+  left: clamp(12px, 1.6vw, 20px);
+  z-index: 2;
   display: inline-flex;
   align-items: center;
-  align-self: flex-start;
   gap: 6px;
   min-height: 44px;
-  /* Sits just above the page it leads away from, inside the gap between sections. */
-  margin: -8px 0 -40px -12px;
-  padding: 0 14px 0 10px;
-  border: 0;
+  padding: 0 16px 0 10px;
   border-radius: 999px;
-  background: none;
-  color: var(--muted);
+  background: rgb(from var(--bg) r g b / 0.6);
+  color: var(--text);
+  font-weight: 600;
 }
 
 .back:hover {
-  background: var(--panel);
-  color: var(--text);
+  background: var(--bg);
 }
 
 .back svg {
   width: 18px;
   height: 18px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .actions {
@@ -368,22 +424,59 @@ main > section {
   contain-intrinsic-size: auto 320px;
 }
 
-.poster img {
+/*
+ * Artwork answers the pointer inside its own frame: the picture draws closer
+ * and the frame lights up. Nothing grows out of its place or over a neighbour.
+ */
+.poster-art,
+.resume-art,
+.episode-art {
+  position: relative;
+  display: block;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.poster-art::after,
+.resume-art::after,
+.episode-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity var(--release);
+}
+
+.poster-art img,
+.resume-art img,
+.episode-art img {
+  display: block;
   width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: scale var(--release);
+}
+
+:is(.poster, .resume, .episode):is(:hover, :focus-visible) :is(.poster-art, .resume-art, .episode-art) img {
+  scale: 1.05;
+  transition: scale var(--settle);
+}
+
+:is(.poster, .resume, .episode):is(:hover, :focus-visible) :is(.poster-art, .resume-art, .episode-art)::after {
+  opacity: 1;
+  transition: opacity var(--quick);
+}
+
+.poster-art {
   aspect-ratio: 2 / 3;
   margin-bottom: 8px;
   border-radius: var(--radius-card);
-  background: var(--panel);
-  object-fit: cover;
-  transition:
-    scale var(--quick),
-    box-shadow var(--quick);
 }
 
-.poster:hover img,
-.poster:focus-visible img {
-  scale: 1.03;
-  box-shadow: 0 14px 32px rgb(from var(--black) r g b / 0.55);
+.poster strong {
+  transition: color var(--quick);
 }
 
 .poster:hover strong {
@@ -412,22 +505,8 @@ main > section {
 }
 
 .resume-art {
-  position: relative;
   aspect-ratio: 16 / 9;
   border-radius: var(--radius-card);
-  background: var(--panel);
-  overflow: hidden;
-}
-
-.resume-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: scale var(--quick);
-}
-
-.resume:hover .resume-art img {
-  scale: 1.04;
 }
 
 .resume:hover .resume-meta {
@@ -481,35 +560,33 @@ main > section {
 
 /* --- Film page ----------------------------------------------------------- */
 
-main > .detail {
+/* The page opens on the film's own picture, wide, with its title on it. */
+.hero-detail {
+  min-height: clamp(320px, 58vh, 620px);
+}
+
+.hero-detail::after {
+  background:
+    linear-gradient(0deg, rgb(from var(--bg) r g b / 0.9), transparent 55%),
+    linear-gradient(90deg, rgb(from var(--bg) r g b / 0.85), rgb(from var(--bg) r g b / 0.4) 45%, transparent 75%);
+}
+
+main > .about {
   flex-flow: row wrap;
+  align-items: flex-start;
   gap: 32px 56px;
-  padding-top: 24px;
 }
 
-main > .back + .detail {
-  padding-top: 0;
-}
-
-.detail-poster {
-  width: min(300px, 100%);
-  aspect-ratio: 2 / 3;
-  border-radius: 18px;
-  background: var(--panel);
-  object-fit: cover;
-}
-
-.detail-text {
+.about-text {
   display: flex;
-  flex: 1 1 380px;
+  flex: 2 1 380px;
   flex-direction: column;
   gap: 22px;
   min-width: 0;
 }
 
-.detail h1 {
-  font-size: clamp(36px, 5vw, 64px);
-  line-height: 0.95;
+.about .facts {
+  flex: 1 1 320px;
 }
 
 .overview {
@@ -561,13 +638,13 @@ main > .back + .detail {
   font-size: 17px;
 }
 
-.detail a:not(.button) {
+.about a {
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
   text-underline-offset: 4px;
 }
 
-.detail a:not(.button):hover,
+.about a:hover,
 .chips a:hover {
   color: var(--accent);
   text-decoration-color: currentcolor;
@@ -625,12 +702,14 @@ main > .back + .detail {
 
 .person img,
 .person-blank {
-  transition: scale var(--quick);
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+  transition: outline-color var(--quick);
 }
 
 .person:hover img,
 .person:hover .person-blank {
-  scale: 1.04;
+  outline-color: var(--accent);
 }
 
 .person:hover strong {
@@ -698,17 +777,8 @@ main > .back + .detail {
 }
 
 .episode-art {
-  position: relative;
   aspect-ratio: 16 / 9;
   border-radius: var(--radius-control);
-  background: var(--panel);
-  overflow: hidden;
-}
-
-.episode-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .episode-art .bar {
@@ -1028,6 +1098,37 @@ main > .settings {
   background: linear-gradient(rgb(from var(--black) r g b / 0.7), transparent);
 }
 
+/* Stays on screen when the controls hide: it is only there for a moment. */
+.stage-skip {
+  position: absolute;
+  right: clamp(10px, 2.2cqw, 32px);
+  bottom: calc(clamp(10px, 2.2cqw, 32px) + 104px);
+  gap: 8px;
+  height: 48px;
+  border-color: var(--text);
+  background: rgb(from var(--bg) r g b / 0.8);
+  transition:
+    bottom 0.2s,
+    background-color var(--quick),
+    color var(--quick);
+  animation: rise 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.stage-skip:hover {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.stage-skip svg {
+  width: 18px;
+  height: 18px;
+}
+
+.stage-idle .stage-skip {
+  bottom: clamp(10px, 2.2cqw, 32px);
+}
+
 .stage-title {
   display: flex;
   flex: 1;
@@ -1055,49 +1156,98 @@ main > .settings {
 }
 
 .scrub {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 14px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
 }
 
-.scrub input {
+/* One look for the time bar and the volume: a thin track, filled up to the thumb. */
+.slider {
   flex: 1;
-  height: 16px;
+  height: 20px;
   margin: 0;
   background: none;
   appearance: none;
   cursor: pointer;
 }
 
-.scrub input::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, var(--accent) var(--played), var(--line-strong) var(--played));
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent) var(--played), rgb(from var(--text) r g b / 0.28) var(--played));
+  transition: height var(--quick);
 }
 
-.scrub input::-moz-range-track {
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, var(--accent) var(--played), var(--line-strong) var(--played));
+.slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent) var(--played), rgb(from var(--text) r g b / 0.28) var(--played));
 }
 
-.scrub input::-webkit-slider-thumb {
-  width: 16px;
-  height: 16px;
+.slider::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
   margin-top: -5px;
   border-radius: 50%;
   background: var(--text);
   appearance: none;
+  scale: 0;
+  transition: scale var(--quick);
 }
 
-.scrub input::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+.slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
   border: 0;
   border-radius: 50%;
   background: var(--text);
+}
+
+/* The thumb shows up when the bar is about to be used. */
+.slider:hover::-webkit-slider-thumb,
+.slider:focus-visible::-webkit-slider-thumb,
+.slider:active::-webkit-slider-thumb {
+  scale: 1;
+}
+
+.scrub:hover .slider::-webkit-slider-runnable-track {
+  height: 6px;
+}
+
+.scrub:hover .slider::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+
+.scrub-preview {
+  --half: 88px;
+
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: clamp(var(--half), calc(var(--at) * 100%), calc(100% - var(--half)));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  translate: -50%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.scrub-preview img {
+  display: block;
+  width: calc(var(--half) * 2);
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  box-shadow: 0 10px 28px rgb(from var(--black) r g b / 0.6);
+  object-fit: cover;
+}
+
+.scrub-preview span {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgb(from var(--black) r g b / 0.75);
 }
 
 .controls {
@@ -1129,19 +1279,100 @@ main > .settings {
   background: var(--line-strong);
 }
 
-.round svg {
+.round svg,
+.pill svg {
   width: 20px;
   height: 20px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .round svg.filled {
   fill: currentcolor;
-  stroke: none;
+}
+
+/* "10" sits inside the turning arrow. */
+.skip-ten {
+  position: relative;
+}
+
+.skip-ten svg {
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.6;
+}
+
+.skip-ten small {
+  position: absolute;
+  font-size: 9px;
+  font-weight: 700;
+  translate: 0 1px;
+}
+
+.volume {
+  display: flex;
+  align-items: center;
+}
+
+/* The volume bar opens out of its button, and stays open while in use. */
+.volume .slider {
+  flex: none;
+  width: 0;
+  opacity: 0;
+  transition:
+    width var(--quick),
+    margin var(--quick),
+    opacity var(--quick);
+}
+
+.volume:hover .slider,
+.volume:focus-within .slider {
+  width: 84px;
+  margin-inline: 10px 6px;
+  opacity: 1;
+}
+
+.volume .slider::-webkit-slider-thumb {
+  scale: 1;
+}
+
+.clock {
+  margin-left: 8px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock span {
+  color: var(--soft);
+}
+
+.stage-wait {
+  position: absolute;
+  inset: 0;
+  width: 56px;
+  height: 56px;
+  margin: auto;
+  color: var(--text);
+  pointer-events: none;
+  animation: turn 0.9s linear infinite;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .stage-skip {
+    animation: none;
+  }
+}
+
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
 }
 
 .round-main {
@@ -1152,6 +1383,9 @@ main > .settings {
 }
 
 .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   height: 44px;
   padding: 0 16px;
   border: 0;
@@ -1175,8 +1409,6 @@ main > .settings {
 }
 
 /* The docked and picture-in-picture players keep only the essentials. */
-.player-mini .scrub span,
-.player-pip .scrub span,
 .player-mini .round:not(.round-main, .stage-top .round),
 .player-pip .round:not(.round-main, .stage-top .round) {
   display: none;
@@ -1240,11 +1472,16 @@ main > .settings {
   line-height: 1.25;
 }
 
+/* Opens from the Subtitles button and stays clear of the controls under it. */
 .panel {
+  --above-controls: calc(clamp(10px, 2.2cqw, 32px) + 104px);
+
   position: absolute;
-  top: 16px;
-  right: 16px;
-  bottom: 16px;
+  right: clamp(10px, 2.2cqw, 32px);
+  bottom: var(--above-controls);
+  max-height: calc(100% - var(--above-controls) - 16px);
+  box-shadow: 0 24px 60px rgb(from var(--black) r g b / 0.6);
+  animation: rise 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -1382,15 +1619,6 @@ main > .settings {
   main {
     gap: 40px;
     padding-bottom: calc(120px + env(safe-area-inset-bottom));
-  }
-
-  .back {
-    margin-bottom: -28px;
-  }
-
-  /* The poster stays small enough for the title and Play to share the first screen. */
-  .detail-poster {
-    width: 44%;
   }
 
   .player-mini {

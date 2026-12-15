@@ -1,3 +1,4 @@
+import { Search, X } from "lucide-react";
 import { lazy, Suspense, useEffect } from "react";
 import {
   Link,
@@ -12,7 +13,7 @@ import {
 import { Home } from "./pages/Home";
 import { MoviePage } from "./pages/MoviePage";
 import { Movies } from "./pages/Movies";
-import { Search } from "./pages/Search";
+import { Search as SearchPage } from "./pages/Search";
 import { ShowPage } from "./pages/ShowPage";
 import { Shows } from "./pages/Shows";
 import { useUser } from "./session";
@@ -56,7 +57,7 @@ export function App() {
             <Route path="/movies/:id" element={<MoviePage />} />
             <Route path="/shows" element={<Shows />} />
             <Route path="/shows/:id" element={<ShowPage />} />
-            <Route path="/search" element={<Search />} />
+            <Route path="/search" element={<SearchPage />} />
             <Route path="/settings/*" element={<Settings />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
@@ -94,22 +95,41 @@ function NotFound() {
   );
 }
 
-/** Searches as you type: results follow the box, no need to press Enter. */
+/**
+ * Searches as you type: results follow the box, no need to press Enter.
+ * Clearing it, or Escape, leads back to the page the search started from.
+ */
 function SearchBox() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [params] = useSearchParams();
+  const searching = location.pathname === "/search";
+  const q = searching ? (params.get("q") ?? "") : "";
+  const from: string = searching ? (location.state?.from ?? "/") : location.pathname;
+  const leave = () => navigate(from, { replace: true });
   return (
     <search className="search">
+      <Search aria-hidden="true" />
       <input
         type="search"
         aria-label="Search films, shows, people and themes"
         placeholder="Search films, shows, people"
-        defaultValue={params.get("q") ?? ""}
+        value={q}
         onChange={(e) => {
-          const q = e.currentTarget.value;
-          navigate(q ? `/search?q=${encodeURIComponent(q)}` : "/", { replace: true });
+          const next = e.currentTarget.value;
+          if (!next) return leave();
+          // Starting a search adds a step to go back from; refining it does not.
+          navigate(`/search?q=${encodeURIComponent(next)}`, { replace: searching, state: { from } });
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && searching) leave();
         }}
       />
+      {searching && (
+        <button type="button" aria-label="Clear the search" title="Clear (Esc)" onClick={leave}>
+          <X aria-hidden="true" />
+        </button>
+      )}
     </search>
   );
 }

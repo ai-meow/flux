@@ -8,7 +8,9 @@ export function Shows() {
   return (
     <section>
       <title>Shows · Flux</title>
-      <h2>Shows · {data.length}</h2>
+      <h2>
+        Shows<small>{data.length}</small>
+      </h2>
       <ShowGrid shows={data} />
     </section>
   );

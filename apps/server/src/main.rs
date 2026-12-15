@@ -31,6 +31,8 @@ pub struct AppState {
     pub throttle: auth::Throttle,
     /// Wakes the library sync before its next scheduled run.
     pub sync_now: Notify,
+    /// Stills are cut one at a time: the server is a small machine.
+    pub stills: tokio::sync::Semaphore,
     settings: RwLock<Settings>,
 }
 
@@ -54,6 +56,7 @@ async fn main() -> anyhow::Result<()> {
     let cfg = Config::from_env();
     std::fs::create_dir_all(cfg.data.join("img"))?;
     std::fs::create_dir_all(cfg.data.join("subs"))?;
+    std::fs::create_dir_all(cfg.data.join("stills"))?;
     let db_path = cfg.data.join("flux.sqlite");
     let db = Db::open(&db_path)?;
     private(&cfg.data, 0o700)?;
@@ -68,6 +71,7 @@ async fn main() -> anyhow::Result<()> {
         http,
         throttle: auth::Throttle::default(),
         sync_now: Notify::new(),
+        stills: tokio::sync::Semaphore::new(1),
         settings: RwLock::new(settings),
     });
 

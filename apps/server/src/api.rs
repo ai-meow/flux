@@ -53,6 +53,7 @@ pub fn router(state: State) -> Router {
         .route("/videos/{id}/media", get(playback::media))
         .route("/videos/{id}/stream", get(playback::stream))
         .route("/videos/{id}/remux", get(playback::remux))
+        .route("/videos/{id}/still", get(playback::still))
         .route("/videos/{id}/subtitles/{track}", get(playback::subtitle_cues))
         .route("/videos/{id}/progress", put(playback::save_progress))
         .route("/images/{owner}/{id}/{kind}", get(image))

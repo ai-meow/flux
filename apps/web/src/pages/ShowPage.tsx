@@ -25,10 +25,10 @@ export function ShowPage() {
   return (
     <>
       <title>{`${show.title} · Flux`}</title>
-      <Back to="/shows" label="Shows" />
-      <section className="detail">
-        <img className="detail-poster" src={imageUrl("show", show.id, "poster")} alt="" />
-        <div className="detail-text">
+      <section className="hero hero-detail">
+        <Back to="/shows" label="Shows" />
+        <img src={imageUrl("show", show.id, "backdrop")} alt="" />
+        <div className="hero-text">
           <Title owner="show" of={show} />
           <p className="tags">
             <span>
@@ -37,6 +37,19 @@ export function ShowPage() {
             {show.certification && <span className="tag">{show.certification}</span>}
             {show.ended && <span className="tag">Ended</span>}
           </p>
+          {upNext && (
+            <p className="actions">
+              <button type="button" className="button button-primary" onClick={() => play(upNext)}>
+                {upNext.progress ? "Resume" : "Play"} {episodeLabel({ ...upNext, title: null })}
+              </button>
+              {upNext.title && <span>{upNext.title}</span>}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className="about">
+        <div className="about-text">
           {show.rating && (
             <p className="scores">
               <span>
@@ -46,29 +59,21 @@ export function ShowPage() {
             </p>
           )}
           {show.overview && <p className="overview">{show.overview}</p>}
-          {upNext && (
-            <p className="actions">
-              <button type="button" className="button button-primary" onClick={() => play(upNext)}>
-                {upNext.progress ? "Resume" : "Play"} {episodeLabel({ ...upNext, title: null })}
-              </button>
-              {upNext.title && <span className="muted">{upNext.title}</span>}
-            </p>
-          )}
-          <dl className="facts">
-            {show.network && (
-              <>
-                <dt>Network</dt>
-                <dd>
-                  <Link to={`/search?q=${encodeURIComponent(show.network)}`}>{show.network}</Link>
-                </dd>
-              </>
-            )}
-            <dt>Episodes</dt>
-            <dd>
-              {show.episodes.length} here{show.runtime ? ` · about ${runtime(show.runtime)} each` : ""}
-            </dd>
-          </dl>
         </div>
+        <dl className="facts">
+          {show.network && (
+            <>
+              <dt>Network</dt>
+              <dd>
+                <Link to={`/search?q=${encodeURIComponent(show.network)}`}>{show.network}</Link>
+              </dd>
+            </>
+          )}
+          <dt>Episodes</dt>
+          <dd>
+            {show.episodes.length} here{show.runtime ? ` · about ${runtime(show.runtime)} each` : ""}
+          </dd>
+        </dl>
       </section>
 
       <section>
