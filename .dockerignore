@@ -1,0 +1,10 @@
+# Only what the build copies is sent; everything else stays out of the image.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!Cargo.toml
+!Cargo.lock
+!apps
+**/node_modules
+**/dist
