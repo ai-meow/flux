@@ -7,6 +7,8 @@ export interface Progress {
 
 export interface MovieCard {
   id: number;
+  /** The file to play. */
+  videoId: number;
   title: string;
   year: number | null;
   runtime: number | null;
@@ -71,11 +73,63 @@ export interface Movie extends MovieCard {
   crew: Person[];
 }
 
-/** How a film's file can be played. Slow the first time: the server has to inspect the file. */
+export interface ShowCard {
+  id: number;
+  title: string;
+  year: number | null;
+  genres: string[];
+  /** Out of 10. */
+  rating: number | null;
+  network: string | null;
+  ended: boolean;
+  seasons: number;
+  episodes: number;
+  hasLogo: boolean;
+}
+
+export interface Episode {
+  id: number;
+  videoId: number;
+  season: number;
+  number: number;
+  title: string | null;
+  overview: string | null;
+  airDate: string | null;
+  runtime: number | null;
+  progress: Progress | null;
+}
+
+export interface Show extends Omit<ShowCard, "episodes"> {
+  overview: string | null;
+  certification: string | null;
+  runtime: number | null;
+  imdbId: string | null;
+  /** Only the episodes that have a file. */
+  episodes: Episode[];
+  /** Id of the episode to offer: the one in progress, or the one after the last watched. */
+  upNext: number | null;
+}
+
+/** Something to resume on the home page: a film, or the next episode of a show. */
+export interface WatchItem {
+  kind: "movie" | "episode";
+  /** The film's id, or the show's. */
+  id: number;
+  videoId: number;
+  title: string;
+  hasLogo: boolean;
+  detail: string;
+  image: string;
+  progress: Progress | null;
+}
+
+/** How a file can be played. Slow the first time: the server has to inspect the file. */
 export interface Media {
   playback: { mode: "direct" | "remux"; reason: string | null; duration: number };
   audio: AudioTrack[];
   subtitles: SubtitleTrack[];
+  /** Where this user left off, 0 when starting over. */
+  resumeAt: number;
 }
 
 export interface SubtitlePrefs {
@@ -103,6 +157,8 @@ export interface Account {
 export interface ServerSettings {
   radarrUrl: string;
   radarrKeySet: boolean;
+  sonarrUrl: string;
+  sonarrKeySet: boolean;
   tmdbKeySet: boolean;
   pathFrom: string;
   pathTo: string;
@@ -115,11 +171,8 @@ export interface Cue {
 }
 
 export interface Arriving {
-  id: number;
   title: string | null;
   percent: number;
-  timeleft: string | null;
-  status: string | null;
 }
 
 export class ApiError extends Error {
@@ -177,14 +230,18 @@ export const admin = {
   deleteAccount: (id: number) => request<void>(`/admin/users/${id}`, "DELETE"),
   /** Keys left out stay as they are; an empty string removes one. */
   saveSettings: (
-    settings: Omit<ServerSettings, "radarrKeySet" | "tmdbKeySet"> & { radarrKey?: string; tmdbKey?: string },
+    settings: Omit<ServerSettings, "radarrKeySet" | "sonarrKeySet" | "tmdbKeySet"> & {
+      radarrKey?: string;
+      sonarrKey?: string;
+      tmdbKey?: string;
+    },
   ) => request<void>("/admin/settings", "PUT", settings),
   sync: () => request<void>("/admin/sync", "POST"),
 };
 
 export const homeQuery = queryOptions({
   queryKey: ["home"],
-  queryFn: () => get<{ continue: MovieCard[]; recent: MovieCard[] }>("/home"),
+  queryFn: () => get<{ continue: WatchItem[]; recentMovies: MovieCard[]; recentShows: ShowCard[] }>("/home"),
 });
 
 export const moviesQuery = (q: string) =>
@@ -196,13 +253,26 @@ export const moviesQuery = (q: string) =>
 export const movieQuery = (id: number) =>
   queryOptions({ queryKey: ["movie", id], queryFn: () => get<Movie>(`/movies/${id}`) });
 
-export const mediaQuery = (id: number) =>
-  queryOptions({ queryKey: ["media", id], queryFn: () => get<Media>(`/movies/${id}/media`), staleTime: 300_000 });
-
-export const cuesQuery = (id: number, track: string | null) =>
+export const showsQuery = (q: string) =>
   queryOptions({
-    queryKey: ["cues", id, track],
-    queryFn: () => get<Cue[]>(`/movies/${id}/subtitles/${track}`),
+    queryKey: ["shows", q],
+    queryFn: () => get<ShowCard[]>(`/shows?q=${encodeURIComponent(q)}`),
+  });
+
+export const showQuery = (id: number) =>
+  queryOptions({ queryKey: ["show", id], queryFn: () => get<Show>(`/shows/${id}`) });
+
+export const mediaQuery = (videoId: number) =>
+  queryOptions({
+    queryKey: ["media", videoId],
+    queryFn: () => get<Media>(`/videos/${videoId}/media`),
+    staleTime: 300_000,
+  });
+
+export const cuesQuery = (videoId: number, track: string | null) =>
+  queryOptions({
+    queryKey: ["cues", videoId, track],
+    queryFn: () => get<Cue[]>(`/videos/${videoId}/subtitles/${track}`),
     enabled: track !== null,
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -213,13 +283,17 @@ export const arrivingQuery = queryOptions({
   refetchInterval: 30_000,
 });
 
-export const imageUrl = (id: number, kind: "poster" | "backdrop" | "logo") => `/api/movies/${id}/image/${kind}`;
+export type Artwork = "poster" | "backdrop" | "logo";
 
-export const personImageUrl = (id: number) => `/api/people/${id}/image`;
+export const imageUrl = (owner: "movie" | "show", id: number, kind: Artwork) => `/api/images/${owner}/${id}/${kind}`;
 
-export function saveProgress(id: number, progress: Progress) {
+export const stillUrl = (episodeId: number) => `/api/images/episode/${episodeId}/still`;
+
+export const personImageUrl = (id: number) => `/api/images/person/${id}/photo`;
+
+export function saveProgress(videoId: number, progress: Progress) {
   // keepalive lets the last save finish while the page is closing.
-  void fetch(`/api/movies/${id}/progress`, {
+  void fetch(`/api/videos/${videoId}/progress`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(progress),

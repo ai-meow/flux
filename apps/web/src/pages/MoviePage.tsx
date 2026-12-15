@@ -10,13 +10,13 @@ const CREW_LABELS: Record<string, string> = {
   "Original Music Composer": "Music",
 };
 
-const search = (q: string) => `/movies?q=${encodeURIComponent(q)}`;
+const search = (q: string) => `/search?q=${encodeURIComponent(q)}`;
 
 export function MoviePage() {
   const id = Number(useParams().id);
   const { data: movie, error } = useQuery(movieQuery(id));
-  // Fetched alongside, so pressing Play does not wait for it.
-  const media = useQuery(mediaQuery(id)).data;
+  // Fetched ahead, so pressing Play does not wait for the file to be inspected.
+  const media = useQuery({ ...mediaQuery(movie?.videoId ?? 0), enabled: !!movie }).data;
   const player = usePlayer();
   if (error) return <p className="muted">This film is not in the library.</p>;
   if (!movie) return null;
@@ -29,10 +29,10 @@ export function MoviePage() {
   return (
     <>
       <section className="detail">
-        <img className="detail-poster" src={imageUrl(movie.id, "poster")} alt="" />
+        <img className="detail-poster" src={imageUrl("movie", movie.id, "poster")} alt="" />
         <div className="detail-text">
           <div>
-            <Title movie={movie} />
+            <Title owner="movie" of={movie} />
             {movie.originalTitle && <p className="original-title">{movie.originalTitle}</p>}
           </div>
           <p className="tags">
@@ -55,7 +55,11 @@ export function MoviePage() {
           )}
           {movie.overview && <p className="overview">{movie.overview}</p>}
           <p className="actions">
-            <button type="button" className="button button-primary" onClick={() => player.play(movie.id)}>
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => player.play([{ videoId: movie.videoId, title: movie.title }])}
+            >
               {resumable ? "Resume" : "Play"}
             </button>
             {movie.trailer && (

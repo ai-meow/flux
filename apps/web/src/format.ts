@@ -70,3 +70,10 @@ export function langName(raw: string | null): string {
     return code;
   }
 }
+
+/** "S01 E02 · Its title" */
+export function episodeLabel(episode: { season: number; number: number; title: string | null }): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const code = `S${pad(episode.season)} E${pad(episode.number)}`;
+  return episode.title ? `${code} · ${episode.title}` : code;
+}
