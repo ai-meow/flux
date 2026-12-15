@@ -15,5 +15,6 @@
   <ExtraParams>--memory=1g --cpus=2</ExtraParams>
   <Config Name="Web interface" Target="4680" Default="4680" Mode="tcp" Description="" Type="Port" Display="always" Required="true" Mask="false">4680</Config>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/flux" Mode="rw" Description="Database, artwork and subtitle caches." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/flux</Config>
-  <Config Name="Media" Target="/media" Default="/mnt/user/media" Mode="ro" Description="The folder that holds films and shows, read-only. Mount it at the path Radarr and Sonarr use for it, so no path mapping is needed." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/media</Config>
+  <Config Name="Films" Target="/media/movies" Default="/mnt/user/media/movies" Mode="ro" Description="The films folder, read-only. Mount it at the path Radarr uses for it, so no path mapping is needed." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/media/movies</Config>
+  <Config Name="Shows" Target="/media/tvshows" Default="/mnt/user/media/tvshows" Mode="ro" Description="The shows folder, read-only. Mount it at the path Sonarr uses for it." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/media/tvshows</Config>
 </Container>
