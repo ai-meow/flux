@@ -5,34 +5,59 @@ use std::{
 
 use rusqlite::Connection;
 
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS movies (
-    id            INTEGER PRIMARY KEY,   -- Radarr id
-    tmdb_id       INTEGER,
-    title         TEXT NOT NULL,
-    sort_title    TEXT NOT NULL,
-    year          INTEGER,
-    overview      TEXT,
-    runtime_min   INTEGER,
-    genres        TEXT NOT NULL DEFAULT '[]',
-    added_at      TEXT,
-    path          TEXT NOT NULL,
-    size          INTEGER,
-    resolution    TEXT,
-    video_codec   TEXT,
-    audio_codec   TEXT,
-    audio_channels REAL,
-    poster_url    TEXT,
-    backdrop_url  TEXT,
-    probe         TEXT                   -- ffprobe JSON, filled on first open
-);
-CREATE TABLE IF NOT EXISTS progress (
-    movie_id    INTEGER PRIMARY KEY REFERENCES movies(id) ON DELETE CASCADE,
-    position_s  REAL NOT NULL,
-    duration_s  REAL NOT NULL,
-    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
-);
-";
+/// Applied in order; `PRAGMA user_version` records how many have run.
+const MIGRATIONS: [&str; 3] = [
+    "CREATE TABLE IF NOT EXISTS movies (
+        id            INTEGER PRIMARY KEY,   -- Radarr id
+        tmdb_id       INTEGER,
+        title         TEXT NOT NULL,
+        sort_title    TEXT NOT NULL,
+        year          INTEGER,
+        overview      TEXT,
+        runtime_min   INTEGER,
+        genres        TEXT NOT NULL DEFAULT '[]',
+        added_at      TEXT,
+        path          TEXT NOT NULL,
+        size          INTEGER,
+        resolution    TEXT,
+        video_codec   TEXT,
+        audio_codec   TEXT,
+        audio_channels REAL,
+        poster_url    TEXT,
+        backdrop_url  TEXT,
+        probe         TEXT                   -- ffprobe JSON, filled on first open
+    );
+    CREATE TABLE IF NOT EXISTS progress (
+        movie_id    INTEGER PRIMARY KEY REFERENCES movies(id) ON DELETE CASCADE,
+        position_s  REAL NOT NULL,
+        duration_s  REAL NOT NULL,
+        updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );",
+    "ALTER TABLE movies ADD COLUMN original_title TEXT;
+    ALTER TABLE movies ADD COLUMN original_language TEXT;
+    ALTER TABLE movies ADD COLUMN imdb_id TEXT;
+    ALTER TABLE movies ADD COLUMN certification TEXT;
+    ALTER TABLE movies ADD COLUMN studio TEXT;
+    ALTER TABLE movies ADD COLUMN trailer TEXT;            -- YouTube id
+    ALTER TABLE movies ADD COLUMN collection TEXT;
+    ALTER TABLE movies ADD COLUMN released TEXT;
+    ALTER TABLE movies ADD COLUMN keywords TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE movies ADD COLUMN ratings TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE movies ADD COLUMN credits_synced INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE credits (
+        movie_id    INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL,           -- cast | crew
+        ord         INTEGER NOT NULL,
+        person_id   INTEGER NOT NULL,        -- TMDB person id
+        name        TEXT NOT NULL,
+        role        TEXT,                    -- character, or job for crew
+        image_url   TEXT,
+        PRIMARY KEY (movie_id, kind, ord)
+    );
+    CREATE INDEX credits_person ON credits(person_id);",
+    "ALTER TABLE movies ADD COLUMN logo_url TEXT;           -- the title drawn as an image
+    ALTER TABLE movies ADD COLUMN logo_synced INTEGER NOT NULL DEFAULT 0;",
+];
 
 /// One connection behind a mutex: a single writer by construction.
 #[derive(Clone)]
@@ -44,7 +69,10 @@ impl Db {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        conn.execute_batch(SCHEMA)?;
+        let done: usize = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        for (n, sql) in MIGRATIONS.iter().enumerate().skip(done) {
+            conn.execute_batch(&format!("BEGIN; {sql} PRAGMA user_version = {}; COMMIT;", n + 1))?;
+        }
         Ok(Self(Arc::new(Mutex::new(conn))))
     }
 

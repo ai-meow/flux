@@ -8,6 +8,8 @@ pub struct Config {
     pub web_dist: PathBuf,
     pub radarr_url: String,
     pub radarr_key: String,
+    /// Optional: adds title logos, which Radarr rarely has.
+    pub tmdb_key: Option<String>,
     /// Rewrites a path as Radarr sees it into a path this process can open.
     path_map: Option<(String, String)>,
 }
@@ -26,6 +28,7 @@ impl Config {
                 .into(),
             radarr_url: var("FLUX_RADARR_URL")?.trim_end_matches('/').to_owned(),
             radarr_key: var("FLUX_RADARR_KEY")?,
+            tmdb_key: env::var("FLUX_TMDB_KEY").ok().filter(|k| !k.is_empty()),
             path_map,
         })
     }

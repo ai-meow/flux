@@ -14,7 +14,27 @@ export interface MovieCard {
   resolution: string | null;
   audioCodec: string | null;
   audioChannels: number | null;
+  ratings: Ratings;
+  /** The title drawn as an image, as on the poster. */
+  hasLogo: boolean;
   progress: Progress | null;
+}
+
+/** Only the sources that have a score. IMDb and TMDB are out of 10, the others out of 100. */
+export interface Ratings {
+  imdb?: number;
+  tmdb?: number;
+  metacritic?: number;
+  rottenTomatoes?: number;
+}
+
+export interface Person {
+  /** TMDB person id */
+  id: number;
+  name: string;
+  /** Character for cast, job for crew. */
+  role: string | null;
+  hasImage: boolean;
 }
 
 export interface AudioTrack {
@@ -36,6 +56,19 @@ export interface SubtitleTrack {
 
 export interface Movie extends MovieCard {
   overview: string | null;
+  originalTitle: string | null;
+  originalLanguage: string | null;
+  certification: string | null;
+  studio: string | null;
+  collection: string | null;
+  released: string | null;
+  /** YouTube video id */
+  trailer: string | null;
+  imdbId: string | null;
+  tmdbId: number | null;
+  keywords: string[];
+  cast: Person[];
+  crew: Person[];
   playback: { mode: "direct" | "remux"; reason: string | null; duration: number };
   audio: AudioTrack[];
   subtitles: SubtitleTrack[];
@@ -89,7 +122,9 @@ export const arrivingQuery = queryOptions({
   refetchInterval: 30_000,
 });
 
-export const imageUrl = (id: number, kind: "poster" | "backdrop") => `/api/movies/${id}/image/${kind}`;
+export const imageUrl = (id: number, kind: "poster" | "backdrop" | "logo") => `/api/movies/${id}/image/${kind}`;
+
+export const personImageUrl = (id: number) => `/api/people/${id}/image`;
 
 export function saveProgress(id: number, progress: Progress) {
   // keepalive lets the last save finish while the page is closing.

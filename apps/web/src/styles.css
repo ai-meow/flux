@@ -228,6 +228,15 @@ main > section {
   line-height: 0.92;
 }
 
+.title-logo {
+  display: block;
+  max-width: min(100%, 460px);
+  max-height: 170px;
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 2px 12px rgb(from var(--black) r g b / 0.5));
+}
+
 .hero-progress {
   display: flex;
   align-items: center;
@@ -380,8 +389,8 @@ main > .detail {
 
 .facts {
   display: grid;
-  grid-template-columns: 90px 1fr;
-  max-width: 540px;
+  grid-template-columns: 110px 1fr;
+  max-width: 580px;
   margin: 0;
   padding: 6px 20px;
   border-radius: 16px;
@@ -412,6 +421,80 @@ main > .detail {
 .facts em {
   color: var(--accent);
   font-style: normal;
+}
+
+.original-title {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 17px;
+}
+
+.detail a:hover,
+.chips a:hover {
+  color: var(--accent);
+}
+
+.scores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+}
+
+.scores > * {
+  display: flex;
+  flex-direction: column;
+}
+
+.scores strong {
+  font: 700 26px / 1.1 var(--display);
+}
+
+.scores > * > span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cast {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(120px, 42%), 1fr));
+  gap: 24px 20px;
+}
+
+.person {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.person img,
+.person-blank {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--muted);
+  font: 700 32px var(--display);
+  object-fit: cover;
+}
+
+.person span:last-child {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--soft);
+}
+
+.chips .tag {
+  padding: 4px 12px;
+  border-radius: 999px;
 }
 
 /* --- Player -------------------------------------------------------------- */

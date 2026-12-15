@@ -8,7 +8,7 @@ export function Poster({ movie }: { movie: MovieCard }) {
     <Link to={`/movies/${movie.id}`} className="poster">
       <img src={imageUrl(movie.id, "poster")} alt="" loading="lazy" />
       <strong>{movie.title}</strong>
-      <span>{[movie.year, runtime(movie.runtime)].filter(Boolean).join(" · ")}</span>
+      <span>{[movie.year, runtime(movie.runtime), movie.ratings.imdb?.toFixed(1)].filter(Boolean).join(" · ")}</span>
     </Link>
   );
 }
@@ -47,5 +47,14 @@ export function Grid({ movies }: { movies: MovieCard[] }) {
         <Poster key={movie.id} movie={movie} />
       ))}
     </div>
+  );
+}
+
+/** The film's own title artwork when there is one, plain text otherwise. */
+export function Title({ movie }: { movie: MovieCard }) {
+  return (
+    <h1>
+      {movie.hasLogo ? <img className="title-logo" src={imageUrl(movie.id, "logo")} alt={movie.title} /> : movie.title}
+    </h1>
   );
 }

@@ -47,6 +47,16 @@ async fn sync_loop(state: State) {
             Ok(n) => tracing::info!("library synced: {n} movies"),
             Err(e) => tracing::warn!("library sync failed: {e:#}"),
         }
+        match library::sync_credits(&state).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("cast and crew fetched for {n} movies"),
+            Err(e) => tracing::warn!("cast and crew sync failed: {e:#}"),
+        }
+        match library::sync_logos(&state).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("title logos found for {n} movies"),
+            Err(e) => tracing::warn!("title logo sync failed: {e:#}"),
+        }
         tokio::time::sleep(Duration::from_secs(15 * 60)).await;
     }
 }
