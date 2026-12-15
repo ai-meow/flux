@@ -33,7 +33,12 @@ async fn located(state: &State, id: i64) -> ApiResult<(PathBuf, Value)> {
         .await?;
     let (path, cached) = found.ok_or(AppError::NotFound)?;
     let path = PathBuf::from(path);
-    if let Some(probe) = cached.and_then(|p| serde_json::from_str(&p).ok()) {
+    // A probe kept from before chapters were read is taken again.
+    let fresh = |probe: &Value| probe.get("chapters").is_some();
+    if let Some(probe) = cached
+        .and_then(|p| serde_json::from_str::<Value>(&p).ok())
+        .filter(fresh)
+    {
         return Ok((path, probe));
     }
     let probe = media::probe(&path).await?;
@@ -73,9 +78,10 @@ pub async fn media(
         0.0
     };
     let audio = json!(media::audio_tracks(&probe));
+    let skips = json!(media::skips(&probe));
     let subtitles = tokio::task::spawn_blocking(move || subtitles::tracks(&path, &probe)).await?;
     Ok(Json(
-        json!({ "playback": playback, "audio": audio, "subtitles": subtitles, "resumeAt": resume_at }),
+        json!({ "playback": playback, "audio": audio, "subtitles": subtitles, "skips": skips, "resumeAt": resume_at }),
     ))
 }
 
@@ -104,6 +110,37 @@ pub async fn remux(
         body,
     )
         .into_response())
+}
+
+#[derive(Deserialize)]
+pub struct StillParams {
+    t: f64,
+}
+
+/// Stills are ten seconds apart: close enough to find a scene, few enough to keep.
+const STILL_STEP: f64 = 10.0;
+
+/// The picture shown when the pointer is over the time bar. Cut on first ask, then kept.
+pub async fn still(
+    AxumState(state): AxumState<State>,
+    Path(id): Path<i64>,
+    Query(p): Query<StillParams>,
+    req: Request,
+) -> ApiResult<Response> {
+    if !p.t.is_finite() || p.t < 0.0 {
+        return Err(AppError::BadRequest("bad time"));
+    }
+    let at = (p.t / STILL_STEP).floor() * STILL_STEP;
+    let cached = state.cfg.data.join("stills").join(format!("{id}-{at:.0}.jpg"));
+    if !cached.exists() {
+        let (path, _) = located(&state, id).await?;
+        let _turn = state.stills.acquire().await?;
+        // Someone else may have cut it while this request waited.
+        if !cached.exists() {
+            media::still(&path, at, &cached).await?;
+        }
+    }
+    serve_file(&cached, req, "private, max-age=604800").await
 }
 
 pub async fn subtitle_cues(

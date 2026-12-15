@@ -16,7 +16,8 @@ use tokio_util::io::ReaderStream;
 
 pub async fn probe(path: &Path) -> anyhow::Result<Value> {
     let out = Command::new("ffprobe")
-        .args(["-v", "error", "-print_format", "json", "-show_streams", "-show_format"])
+        .args(["-v", "error", "-print_format", "json"])
+        .args(["-show_streams", "-show_format", "-show_chapters"])
         .arg(path)
         .output()
         .await?;
@@ -57,6 +58,37 @@ fn streams<'a>(probe: &'a Value, kind: &'a str) -> impl Iterator<Item = &'a Valu
         .into_iter()
         .flatten()
         .filter(move |s| s["codec_type"] == kind)
+}
+
+/// A stretch the viewer may want to jump over, taken from the file's own chapters.
+#[derive(Serialize)]
+pub struct Skip {
+    /// `recap`, `intro` or `credits`
+    pub kind: &'static str,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// Only chapters that say what they are count: "Chapter 3" or "Scene 2" tell nothing.
+pub fn skips(probe: &Value) -> Vec<Skip> {
+    let seconds = |v: &Value| v.as_str().and_then(|s| s.parse::<f64>().ok());
+    let chapters = probe["chapters"].as_array().into_iter().flatten();
+    chapters
+        .filter_map(|chapter| {
+            let title = chapter["tags"]["title"].as_str()?.trim().to_ascii_lowercase();
+            let kind = match title.as_str() {
+                "recap" | "previously" | "previously on" => "recap",
+                "intro" | "opening" | "opening credits" | "op" | "title sequence" => "intro",
+                "credits" | "end credits" | "ending" | "outro" | "ed" => "credits",
+                _ => return None,
+            };
+            Some(Skip {
+                kind,
+                start: seconds(&chapter["start_time"])?,
+                end: seconds(&chapter["end_time"])?,
+            })
+        })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -178,4 +210,61 @@ pub async fn trim_logo(path: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(out.status.success(), "ffmpeg: {}", String::from_utf8_lossy(&out.stderr));
     tokio::fs::rename(&trimmed, path).await?;
     Ok(())
+}
+
+/// One small still from around `at` seconds, for the preview over the time bar.
+/// Only the nearest keyframe is decoded, so a still costs a fraction of a second.
+pub async fn still(path: &Path, at: f64, dest: &Path) -> anyhow::Result<()> {
+    let partial = dest.with_extension("part");
+    let out = Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-y", "-skip_frame", "nokey"])
+        .args(["-ss", &format!("{at:.0}"), "-i"])
+        .arg(path)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=320:-2",
+            "-q:v",
+            "6",
+            "-c:v",
+            "mjpeg",
+            "-f",
+            "image2",
+        ])
+        .arg(&partial)
+        .kill_on_drop(true)
+        .output()
+        .await?;
+    anyhow::ensure!(out.status.success(), "ffmpeg: {}", String::from_utf8_lossy(&out.stderr));
+    tokio::fs::rename(&partial, dest).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::skips;
+
+    #[test]
+    fn only_named_chapters_can_be_skipped() {
+        let probe = json!({ "chapters": [
+            { "start_time": "0.000000", "end_time": "95.500000", "tags": { "title": "Recap" } },
+            { "start_time": "95.500000", "end_time": "400.000000", "tags": { "title": "Scene 1" } },
+            { "start_time": "400.000000", "end_time": "492.000000", "tags": { "title": " Intro " } },
+            { "start_time": "3300.000000", "end_time": "3400.000000", "tags": { "title": "Credits" } },
+            { "start_time": "3400.000000", "end_time": "3410.000000" },
+        ]});
+        let found: Vec<_> = skips(&probe).into_iter().map(|s| (s.kind, s.start, s.end)).collect();
+        assert_eq!(
+            found,
+            [
+                ("recap", 0.0, 95.5),
+                ("intro", 400.0, 492.0),
+                ("credits", 3300.0, 3400.0)
+            ]
+        );
+        assert!(skips(&json!({})).is_empty());
+    }
 }

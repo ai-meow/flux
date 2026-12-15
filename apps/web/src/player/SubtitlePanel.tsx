@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import type { SubtitlePrefs, SubtitleTrack } from "../api";
 import { langCode, langName } from "../format";
 
@@ -43,9 +44,7 @@ export function SubtitlePanel({ tracks, prefs, offset, onPrefs, onOffset, onClos
       <div className="panel-head">
         <h2>Subtitles</h2>
         <button type="button" className="round" aria-label="Close" onClick={onClose}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 5l14 14M19 5L5 19" />
-          </svg>
+          <X aria-hidden="true" />
         </button>
       </div>
       {languages.size === 0 && <p className="muted">This film has no text subtitles.</p>}

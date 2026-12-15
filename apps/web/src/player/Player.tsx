@@ -1,9 +1,30 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AudioLines,
+  Captions,
+  ChevronDown,
+  ChevronLeft,
+  Gauge,
+  LoaderCircle,
+  Maximize,
+  Minimize,
+  Pause,
+  PictureInPicture2,
+  Play,
+  RotateCcw,
+  RotateCw,
+  SkipForward,
+  Volume1,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cuesQuery, type Media, mediaQuery, type SubtitlePrefs, saveProgress } from "../api";
 import { clock, langName } from "../format";
 import { useSubtitlePrefs } from "../session";
 import { type Playable, type PlayerMode, usePlayer } from "./context";
+import { Scrubber } from "./Scrubber";
 import { SubtitlePanel } from "./SubtitlePanel";
 import { loadOffset, saveOffset, textAt, trackFor } from "./subtitles";
 
@@ -22,14 +43,33 @@ export default function Player(props: Props) {
   return <Playback {...props} media={media.data} />;
 }
 
+/** "Français 5.1": the language and layout, not the encoder's own description. */
+function trackLabel(track: Media["audio"][number]): string {
+  const layout = { 1: "mono", 2: "stereo", 6: "5.1", 8: "7.1" }[track.channels ?? 0];
+  const name = track.lang && track.lang !== "und" ? langName(track.lang) : (track.title ?? "Unknown");
+  return layout ? `${name} ${layout}` : name;
+}
+
 const SIZE_SCALE = { S: 0.8, M: 1, L: 1.25 } as const;
+const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
+
+/** Volume is a habit of the room, not of one film: it is kept on the device. */
+function loadSound(): { volume: number; muted: boolean } {
+  try {
+    const saved = JSON.parse(localStorage.getItem("flux.sound") ?? "{}");
+    return { volume: typeof saved.volume === "number" ? saved.volume : 1, muted: saved.muted === true };
+  } catch {
+    return { volume: 1, muted: false };
+  }
+}
 
 function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const player = usePlayer();
   const queryClient = useQueryClient();
   const video = useRef<HTMLVideoElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const { videoId } = item;
-  const { duration, mode: playMode, reason } = media.playback;
+  const { duration, mode: playMode } = media.playback;
   const remux = playMode === "remux";
   const [resumeAt] = useState(media.resumeAt);
   // A remuxed stream cannot be seeked: each seek asks the server for a new stream
@@ -38,8 +78,12 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const [audio, setAudio] = useState(0);
   const [time, setTime] = useState(resumeAt);
   const [paused, setPaused] = useState(false);
+  const [waiting, setWaiting] = useState(true);
   const [idle, setIdle] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [sound, setSound] = useState(loadSound);
+  const [fullscreen, setFullscreen] = useState(false);
 
   const src = remux ? `/api/videos/${videoId}/remux?t=${base}&a=${audio}` : `/api/videos/${videoId}/stream`;
   const now = useCallback(() => base + (video.current?.currentTime ?? 0), [base]);
@@ -48,8 +92,10 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
     (to: number) => {
       const t = Math.min(Math.max(0, to), Math.max(0, duration - 2));
       setTime(t);
-      if (remux) setBase(t);
-      else if (video.current) video.current.currentTime = t;
+      if (remux) {
+        setBase(t);
+        setWaiting(true);
+      } else if (video.current) video.current.currentTime = t;
     },
     [remux, duration],
   );
@@ -57,6 +103,36 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const toggle = useCallback(() => {
     const v = video.current;
     if (v) void (v.paused ? v.play() : v.pause());
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const doc = stage.current?.ownerDocument;
+    if (doc) void (doc.fullscreenElement ? doc.exitFullscreen() : stage.current?.requestFullscreen());
+  }, []);
+
+  const changeSound = useCallback((patch: Partial<typeof sound>) => {
+    setSound((prev) => {
+      const next = { ...prev, ...patch };
+      localStorage.setItem("flux.sound", JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  // The element forgets its volume and speed each time it gets a new stream.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: also runs when the stream changes
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    v.volume = sound.volume;
+    v.muted = sound.muted;
+    v.playbackRate = speed;
+  }, [sound, speed, src]);
+
+  useEffect(() => {
+    const doc = stage.current?.ownerDocument ?? document;
+    const onChange = () => setFullscreen(doc.fullscreenElement !== null);
+    doc.addEventListener("fullscreenchange", onChange);
+    return () => doc.removeEventListener("fullscreenchange", onChange);
   }, []);
 
   // --- Subtitles -----------------------------------------------------------
@@ -122,48 +198,58 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   }, [mode]);
 
   // --- Controls ------------------------------------------------------------
+  const idleTimer = useRef(0);
+  const wake = useCallback(() => {
+    setIdle(false);
+    clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => setIdle(true), 3000);
+  }, []);
+  useEffect(() => () => clearTimeout(idleTimer.current), []);
+
   useEffect(() => {
     if (mode !== "full") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey) return;
+      const target = e.target as HTMLElement;
+      // Fields and menus keep their own keys; a focused button keeps Space and Enter.
+      if (target.matches("input, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (target.matches("button, a") && (e.key === " " || e.key === "Enter")) return;
       const actions: Record<string, () => void> = {
         " ": toggle,
         k: toggle,
         ArrowLeft: () => seek(now() - 10),
         ArrowRight: () => seek(now() + 10),
-        f: () =>
-          void (document.fullscreenElement
-            ? document.exitFullscreen()
-            : video.current?.parentElement?.requestFullscreen()),
+        ArrowUp: () => changeSound({ volume: Math.min(1, sound.volume + 0.1), muted: false }),
+        ArrowDown: () => changeSound({ volume: Math.max(0, sound.volume - 0.1) }),
+        m: () => changeSound({ muted: !sound.muted }),
+        f: toggleFullscreen,
         p: () => player.setMode("pip"),
         s: () => setPanelOpen((open) => !open),
+        n: player.next,
         Escape: () => (panelOpen ? setPanelOpen(false) : player.setMode("mini")),
       };
       const action = actions[e.key];
       if (!action) return;
       e.preventDefault();
       action();
+      wake();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mode, toggle, seek, now, player, panelOpen]);
-
-  const idleTimer = useRef(0);
-  const wake = () => {
-    setIdle(false);
-    clearTimeout(idleTimer.current);
-    idleTimer.current = window.setTimeout(() => setIdle(true), 3000);
-  };
-  useEffect(() => () => clearTimeout(idleTimer.current), []);
+  }, [mode, toggle, seek, now, player, panelOpen, sound, changeSound, toggleFullscreen, wake]);
 
   const hidden = idle && !paused && !panelOpen;
+  // Offered while it can still save a few seconds, not in a stretch's last moments.
+  const skip = media.skips.find((s) => time >= s.start && time < s.end - 3);
+  const full = mode === "full";
+  const silent = sound.muted || sound.volume === 0;
+  const VolumeIcon = silent ? VolumeX : sound.volume < 0.5 ? Volume1 : Volume2;
   const subtitleLabel = [prefs.main, prefs.second]
     .filter((lang) => trackFor(media.subtitles, lang))
     .map((lang) => lang?.toUpperCase())
     .join(" + ");
 
   return (
-    <div className={`stage${hidden ? " stage-idle" : ""}`} onPointerMove={wake} onPointerDown={wake}>
+    <div ref={stage} className={`stage${hidden ? " stage-idle" : ""}`} onPointerMove={wake} onPointerDown={wake}>
       {/* biome-ignore lint/a11y/useMediaCaption: subtitles are drawn by the player itself */}
       <video
         ref={video}
@@ -171,6 +257,7 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
         autoPlay
         playsInline
         onClick={toggle}
+        onDoubleClick={full ? toggleFullscreen : undefined}
         onLoadedMetadata={(e) => {
           if (!remux && resumeAt && e.currentTarget.currentTime < 1) e.currentTarget.currentTime = resumeAt;
         }}
@@ -178,6 +265,9 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
           position.current = now();
           setTime(position.current);
         }}
+        onWaiting={() => setWaiting(true)}
+        onPlaying={() => setWaiting(false)}
+        onCanPlay={() => setWaiting(false)}
         onEnded={() => {
           persist();
           player.next();
@@ -189,6 +279,8 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
         }}
       />
 
+      {waiting && <LoaderCircle className="stage-wait" aria-label="Loading" />}
+
       <div
         className="subtitles"
         style={{ "--sub-scale": SIZE_SCALE[prefs.size] } as React.CSSProperties}
@@ -198,114 +290,194 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
         {lines.main && <p className="subtitle-main">{lines.main}</p>}
       </div>
 
+      {full && skip && skip.kind !== "credits" && (
+        <button type="button" className="button stage-skip" onClick={() => seek(skip.end)}>
+          Skip {skip.kind}
+        </button>
+      )}
+      {full && skip?.kind === "credits" && next && (
+        <button type="button" className="button stage-skip" onClick={player.next}>
+          Next episode
+          <SkipForward aria-hidden="true" />
+        </button>
+      )}
+
       <header className="stage-top">
-        {mode === "full" && (
+        {full && (
           <button
             type="button"
             className="round"
             aria-label="Keep watching in a corner"
+            title="Back (Esc)"
             onClick={() => player.setMode("mini")}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M15 5l-7 7 7 7" />
-            </svg>
+            <ChevronLeft aria-hidden="true" />
           </button>
         )}
         <div className="stage-title">
           <strong>{item.title}</strong>
           {item.detail && <span>{item.detail}</span>}
-          {mode === "full" && <span>{remux ? `Converting sound on the fly (${reason})` : "Direct play"}</span>}
         </div>
-        {mode !== "full" && (
+        {!full && (
           <button
             type="button"
             className="round"
             aria-label="Back to the full player"
+            title="Full player"
             onClick={() => player.setMode("full")}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
-            </svg>
+            <Maximize aria-hidden="true" />
           </button>
         )}
-        {mode !== "full" && (
-          <button type="button" className="round" aria-label="Stop" onClick={player.close}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 5l14 14M19 5L5 19" />
-            </svg>
+        {!full && (
+          <button type="button" className="round" aria-label="Stop" title="Stop" onClick={player.close}>
+            <X aria-hidden="true" />
           </button>
         )}
       </header>
 
       <footer className="stage-bottom">
-        <div className="scrub">
-          <span>{clock(time)}</span>
-          <input
-            type="range"
-            aria-label="Position"
-            min={0}
-            max={duration}
-            step={1}
-            value={time}
-            style={{ "--played": `${(time / duration) * 100}%` } as React.CSSProperties}
-            onChange={(e) => seek(Number(e.currentTarget.value))}
-          />
-          <span>−{clock(duration - time)}</span>
-        </div>
+        <Scrubber videoId={videoId} time={time} duration={duration} live={!remux} preview={full} onSeek={seek} />
         <div className="controls">
-          <button type="button" className="round" aria-label="Back 10 seconds" onClick={() => seek(now() - 10)}>
-            −10
+          <button
+            type="button"
+            className="round round-main"
+            aria-label={paused ? "Play" : "Pause"}
+            title={paused ? "Play (Space)" : "Pause (Space)"}
+            onClick={toggle}
+          >
+            {paused ? <Play aria-hidden="true" className="filled" /> : <Pause aria-hidden="true" className="filled" />}
           </button>
-          <button type="button" className="round round-main" aria-label={paused ? "Play" : "Pause"} onClick={toggle}>
-            <svg viewBox="0 0 24 24" aria-hidden="true" className="filled">
-              {paused ? <path d="M7 4l13 8-13 8z" /> : <path d="M6 4h4v16H6zM14 4h4v16h-4z" />}
-            </svg>
+          <button
+            type="button"
+            className="round skip-ten"
+            aria-label="Back 10 seconds"
+            title="Back 10 seconds (←)"
+            onClick={() => seek(now() - 10)}
+          >
+            <RotateCcw aria-hidden="true" />
+            <small aria-hidden="true">10</small>
           </button>
-          <button type="button" className="round" aria-label="Forward 10 seconds" onClick={() => seek(now() + 10)}>
-            +10
+          <button
+            type="button"
+            className="round skip-ten"
+            aria-label="Forward 10 seconds"
+            title="Forward 10 seconds (→)"
+            onClick={() => seek(now() + 10)}
+          >
+            <RotateCw aria-hidden="true" />
+            <small aria-hidden="true">10</small>
           </button>
           {next && (
-            <button type="button" className="pill" title={next.detail ?? next.title} onClick={player.next}>
-              Next episode
+            <button
+              type="button"
+              className="round"
+              aria-label={`Next: ${next.detail ?? next.title}`}
+              title={`Next: ${next.detail ?? next.title} (N)`}
+              onClick={player.next}
+            >
+              <SkipForward aria-hidden="true" />
             </button>
           )}
-          <span className="spacer" />
-          {mode === "full" && remux && media.audio.length > 1 && (
-            <select
-              className="pill"
-              aria-label="Audio track"
-              value={audio}
-              onChange={(e) => {
-                setBase(now());
-                setAudio(Number(e.currentTarget.value));
-              }}
-            >
-              {media.audio.map((track) => (
-                <option key={track.n} value={track.n}>
-                  {track.title ?? langName(track.lang)}
-                </option>
-              ))}
-            </select>
+          {full && (
+            <div className="volume">
+              <button
+                type="button"
+                className="round"
+                aria-label={silent ? "Turn the sound on" : "Mute"}
+                title={silent ? "Sound on (M)" : "Mute (M)"}
+                onClick={() =>
+                  changeSound(sound.volume === 0 ? { volume: 0.5, muted: false } : { muted: !sound.muted })
+                }
+              >
+                <VolumeIcon aria-hidden="true" />
+              </button>
+              <input
+                type="range"
+                className="slider"
+                aria-label="Volume"
+                min={0}
+                max={1}
+                step={0.05}
+                value={sound.muted ? 0 : sound.volume}
+                style={{ "--played": `${(sound.muted ? 0 : sound.volume) * 100}%` } as React.CSSProperties}
+                onChange={(e) => changeSound({ volume: Number(e.currentTarget.value), muted: false })}
+              />
+            </div>
           )}
-          {mode === "full" && (
+          {full && (
+            <span className="clock">
+              {clock(time)} <span>/ {clock(duration)}</span>
+            </span>
+          )}
+          <span className="spacer" />
+          {full && remux && media.audio.length > 1 && (
+            <label className="pill pill-select" title="Audio track">
+              <AudioLines aria-hidden="true" />
+              <select
+                aria-label="Audio track"
+                value={audio}
+                onChange={(e) => {
+                  setBase(now());
+                  setAudio(Number(e.currentTarget.value));
+                }}
+              >
+                {media.audio.map((track) => (
+                  <option key={track.n} value={track.n}>
+                    {trackLabel(track)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown aria-hidden="true" className="chevron" />
+            </label>
+          )}
+          {full && (
             <>
+              <label className="pill pill-select" title="Speed">
+                <Gauge aria-hidden="true" />
+                <select aria-label="Speed" value={speed} onChange={(e) => setSpeed(Number(e.currentTarget.value))}>
+                  {SPEEDS.map((value) => (
+                    <option key={value} value={value}>
+                      {value}×
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" className="chevron" />
+              </label>
               <button
                 type="button"
                 className={`pill${subtitleLabel ? " pill-on" : ""}`}
                 aria-expanded={panelOpen}
+                title="Subtitles (S)"
                 onClick={() => setPanelOpen((open) => !open)}
               >
-                {subtitleLabel ? `Subtitles ${subtitleLabel}` : "Subtitles"}
+                <Captions aria-hidden="true" />
+                {subtitleLabel || "Subtitles"}
               </button>
-              <button type="button" className="pill" onClick={() => player.setMode("pip")}>
-                Picture-in-picture
+              <button
+                type="button"
+                className="round"
+                aria-label="Picture-in-picture"
+                title="Picture-in-picture (P)"
+                onClick={() => player.setMode("pip")}
+              >
+                <PictureInPicture2 aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="round"
+                aria-label={fullscreen ? "Leave full screen" : "Full screen"}
+                title={fullscreen ? "Leave full screen (F)" : "Full screen (F)"}
+                onClick={toggleFullscreen}
+              >
+                {fullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
               </button>
             </>
           )}
         </div>
       </footer>
 
-      {mode === "full" && panelOpen && (
+      {full && panelOpen && (
         <SubtitlePanel
           tracks={media.subtitles}
           prefs={prefs}

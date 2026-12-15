@@ -29,10 +29,10 @@ export function MoviePage() {
   return (
     <>
       <title>{`${movie.title} · Flux`}</title>
-      <Back to="/movies" label="Movies" />
-      <section className="detail">
-        <img className="detail-poster" src={imageUrl("movie", movie.id, "poster")} alt="" />
-        <div className="detail-text">
+      <section className="hero hero-detail">
+        <Back to="/movies" label="Movies" />
+        <img src={imageUrl("movie", movie.id, "backdrop")} alt="" />
+        <div className="hero-text">
           <div>
             <Title owner="movie" of={movie} />
             {movie.originalTitle && <p className="original-title">{movie.originalTitle}</p>}
@@ -43,19 +43,6 @@ export function MoviePage() {
             </span>
             {movie.certification && <span className="tag">{movie.certification}</span>}
           </p>
-          <Scores movie={movie} />
-          {directors.length > 0 && (
-            <p>
-              <span className="muted">Directed by </span>
-              {directors.map((p, i) => (
-                <span key={p.id}>
-                  {i > 0 && ", "}
-                  <Link to={search(p.name)}>{p.name}</Link>
-                </span>
-              ))}
-            </p>
-          )}
-          {movie.overview && <p className="overview">{movie.overview}</p>}
           <p className="actions">
             <button
               type="button"
@@ -75,41 +62,57 @@ export function MoviePage() {
               </a>
             )}
           </p>
-          <dl className="facts">
-            <dt>Video</dt>
-            <dd>
-              {quality(movie)}
-              {media && (
-                <em>
-                  {media.playback.mode === "direct"
-                    ? "Direct play"
-                    : `Sound converted on the fly (${media.playback.reason})`}
-                </em>
-              )}
-            </dd>
-            <dt>Audio</dt>
-            <dd>{[audio(movie), movie.originalLanguage].filter(Boolean).join(" · ") || "Unknown"}</dd>
-            <dt>Subtitles</dt>
-            <dd>{media ? languages.join(", ") || "None" : "…"}</dd>
-            {crew
-              .filter(([job]) => job !== "Director")
-              .map(([job, people]) => (
-                <Fact key={job} label={CREW_LABELS[job] ?? job}>
-                  {people?.map((p) => p.name).join(", ")}
-                </Fact>
-              ))}
-            {movie.studio && (
-              <Fact label="Studio">
-                <Link to={search(movie.studio)}>{movie.studio}</Link>
-              </Fact>
-            )}
-            {movie.collection && (
-              <Fact label="Collection">
-                <Link to={search(movie.collection)}>{movie.collection}</Link>
-              </Fact>
-            )}
-          </dl>
         </div>
+      </section>
+
+      <section className="about">
+        <div className="about-text">
+          <Scores movie={movie} />
+          {directors.length > 0 && (
+            <p>
+              <span className="muted">Directed by </span>
+              {directors.map((p, i) => (
+                <span key={p.id}>
+                  {i > 0 && ", "}
+                  <Link to={search(p.name)}>{p.name}</Link>
+                </span>
+              ))}
+            </p>
+          )}
+          {movie.overview && <p className="overview">{movie.overview}</p>}
+        </div>
+        <dl className="facts">
+          <dt>Video</dt>
+          <dd>
+            {quality(movie)}
+            {media && (
+              <em>
+                {media.playback.mode === "direct" ? "Plays as it is" : "Repackaged for the browser, picture untouched"}
+              </em>
+            )}
+          </dd>
+          <dt>Audio</dt>
+          <dd>{[audio(movie), movie.originalLanguage].filter(Boolean).join(" · ") || "Unknown"}</dd>
+          <dt>Subtitles</dt>
+          <dd>{media ? languages.join(", ") || "None" : "…"}</dd>
+          {crew
+            .filter(([job]) => job !== "Director")
+            .map(([job, people]) => (
+              <Fact key={job} label={CREW_LABELS[job] ?? job}>
+                {people?.map((p) => p.name).join(", ")}
+              </Fact>
+            ))}
+          {movie.studio && (
+            <Fact label="Studio">
+              <Link to={search(movie.studio)}>{movie.studio}</Link>
+            </Fact>
+          )}
+          {movie.collection && (
+            <Fact label="Collection">
+              <Link to={search(movie.collection)}>{movie.collection}</Link>
+            </Fact>
+          )}
+        </dl>
       </section>
 
       {movie.cast.length > 0 && (

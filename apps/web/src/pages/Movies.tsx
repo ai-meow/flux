@@ -8,7 +8,9 @@ export function Movies() {
   return (
     <section>
       <title>Movies · Flux</title>
-      <h2>Movies · {data.length}</h2>
+      <h2>
+        Movies<small>{data.length}</small>
+      </h2>
       <MovieGrid movies={data} />
     </section>
   );

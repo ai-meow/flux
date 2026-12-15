@@ -128,6 +128,8 @@ export interface Media {
   playback: { mode: "direct" | "remux"; reason: string | null; duration: number };
   audio: AudioTrack[];
   subtitles: SubtitleTrack[];
+  /** Stretches the file itself marks as recap, intro or credits. */
+  skips: { kind: "recap" | "intro" | "credits"; start: number; end: number }[];
   /** Where this user left off, 0 when starting over. */
   resumeAt: number;
 }
