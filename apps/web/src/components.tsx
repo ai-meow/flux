@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { imageUrl, type MovieCard, movieQuery, type Show, type ShowCard, showQuery, type WatchItem } from "./api";
 import { episodeLabel, runtime, timeLeft } from "./format";
 import { type Playable, usePlayer } from "./player/context";
@@ -91,6 +91,31 @@ export function ResumeCard({ item }: { item: WatchItem }) {
         {item.progress && <span>{timeLeft(item.progress)}</span>}
       </span>
     </button>
+  );
+}
+
+/**
+ * Leads back to where the visitor came from. On a page opened directly
+ * (a bookmark, a shared link) there is nowhere to go back to: it leads up to `to`.
+ */
+export function Back({ to, label }: { to: string; label: string }) {
+  const navigate = useNavigate();
+  const cameFromApp = useLocation().key !== "default";
+  return (
+    <Link
+      to={to}
+      className="back"
+      onClick={(e) => {
+        if (!cameFromApp) return;
+        e.preventDefault();
+        navigate(-1);
+      }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M15 5l-7 7 7 7" />
+      </svg>
+      {cameFromApp ? "Back" : label}
+    </Link>
   );
 }
 

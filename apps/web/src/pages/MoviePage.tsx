@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { imageUrl, type Movie, mediaQuery, movieQuery, personImageUrl } from "../api";
-import { Title } from "../components";
+import { Back, Title } from "../components";
 import { audio, langName, quality, runtime } from "../format";
 import { usePlayer } from "../player/context";
 
@@ -28,6 +28,8 @@ export function MoviePage() {
 
   return (
     <>
+      <title>{`${movie.title} · Flux`}</title>
+      <Back to="/movies" label="Movies" />
       <section className="detail">
         <img className="detail-poster" src={imageUrl("movie", movie.id, "poster")} alt="" />
         <div className="detail-text">

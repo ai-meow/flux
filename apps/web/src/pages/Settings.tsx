@@ -18,6 +18,7 @@ export default function Settings() {
   const user = useUser();
   return (
     <section className="settings">
+      <title>Settings · Flux</title>
       <nav className="settings-nav" aria-label="Settings">
         {SECTIONS.filter((section) => user.admin || !section.adminOnly).map(({ to, title, about }) => (
           <NavLink key={to} to={to} end>
@@ -127,6 +128,7 @@ function You() {
 }
 
 function PasswordCard() {
+  const user = useUser();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const change = useMutation({
@@ -143,6 +145,8 @@ function PasswordCard() {
   return (
     <Card title="Password">
       <form onSubmit={onSubmit}>
+        {/* Tells password managers whose password this form changes. */}
+        <input type="text" autoComplete="username" value={user.name} readOnly hidden />
         <Field label="Current password">
           <input
             type="password"

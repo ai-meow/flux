@@ -13,6 +13,7 @@ export function Search() {
   if (!movies.length && !shows.length) return <p className="muted">Nothing found for “{q}”.</p>;
   return (
     <>
+      <title>{`${q} · Flux`}</title>
       {shows.length > 0 && (
         <section>
           <h2>

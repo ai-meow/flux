@@ -1,5 +1,14 @@
-import { lazy, Suspense } from "react";
-import { Link, NavLink, Route, Routes, useNavigate, useSearchParams } from "react-router";
+import { lazy, Suspense, useEffect } from "react";
+import {
+  Link,
+  NavLink,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+  useSearchParams,
+} from "react-router";
 import { Home } from "./pages/Home";
 import { MoviePage } from "./pages/MoviePage";
 import { Movies } from "./pages/Movies";
@@ -14,8 +23,12 @@ export function App() {
   const user = useUser();
   return (
     <>
+      <a href="#content" className="skip">
+        Skip to content
+      </a>
+      <ScrollToTop />
       <header className="topbar">
-        <Link to="/" className="logo">
+        <Link to="/" className="logo" aria-label="Flux, home">
           flux
         </Link>
         <nav>
@@ -32,10 +45,10 @@ export function App() {
         <SearchBox />
         <Link to="/settings" className="account" aria-label={`Settings for ${user.name}`}>
           <span aria-hidden="true">{user.name.charAt(0).toUpperCase()}</span>
-          {user.name}
+          <span className="account-name">{user.name}</span>
         </Link>
       </header>
-      <main>
+      <main id="content">
         <Suspense>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -45,10 +58,39 @@ export function App() {
             <Route path="/shows/:id" element={<ShowPage />} />
             <Route path="/search" element={<Search />} />
             <Route path="/settings/*" element={<Settings />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </main>
     </>
+  );
+}
+
+/**
+ * A new page starts at its top. Going back or forward is left to the browser,
+ * which puts the page where it was.
+ */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  const type = useNavigationType();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page changes
+  useEffect(() => {
+    if (type !== "POP") window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+}
+
+function NotFound() {
+  return (
+    <section>
+      <title>Not found · Flux</title>
+      <h2>Nothing at this address</h2>
+      <p className="actions">
+        <Link to="/" className="button">
+          Back to home
+        </Link>
+      </p>
+    </section>
   );
 }
 
