@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { arrivingQuery, homeQuery, imageUrl } from "../api";
-import { Bar, Grid, ResumeCard } from "../components";
+import { Bar, Grid, ResumeCard, Title } from "../components";
 import { audio, quality, runtime, timeLeft } from "../format";
 import { usePlayer } from "../player/context";
 
@@ -21,7 +21,7 @@ export function Home() {
           <img src={imageUrl(hero.id, "backdrop")} alt="" />
           <div className="hero-text">
             <p className="eyebrow">{resume ? "Pick up where you left off" : "Just added"}</p>
-            <h1>{hero.title}</h1>
+            <Title movie={hero} />
             <p className="tags">
               <span>{[hero.year, runtime(hero.runtime)].filter(Boolean).join(" · ")}</span>
               {[quality(hero), audio(hero)].filter(Boolean).map((tag) => (
@@ -40,7 +40,7 @@ export function Home() {
               <button type="button" className="button button-primary" onClick={() => player.play(hero.id)}>
                 {resume ? "Resume" : "Play"}
               </button>
-              <Link to={`/movies/${hero.id}`} className="button">
+              <Link to={`/movies/${hero.id}`} className="button" viewTransition>
                 Details
               </Link>
             </p>

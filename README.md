@@ -21,12 +21,24 @@ Android TV app next.
 Needs Rust (stable), Node 24, pnpm and ffmpeg.
 
 ```sh
-cp .env.example .env   # then fill in the Radarr address and key
 pnpm install
 pnpm dev:server        # http://localhost:4680 (API, and the built web app)
 pnpm dev:web           # http://localhost:5173 with hot reload
 pnpm check             # everything CI runs
 ```
+
+The first visit creates the admin account. Radarr and the optional TMDB key are
+then set in **Settings › Server**; `.env` (see `.env.example`) can provide their
+first values.
+
+## Accounts and security
+
+- Two roles: admins manage the server settings and the accounts; members only their own preferences.
+- Passwords are stored as Argon2id hashes. Sessions are random tokens in an `HttpOnly`, `SameSite=Lax` cookie; the database keeps only their SHA-256.
+- Every API route needs a session unless listed as public in `apps/server/src/api.rs`; admin routes also check the role.
+- Requests that change something are refused when they come from another site. Sign-in is locked for a minute after five failures.
+- API keys are write-only: the app can replace them but never reads them back.
+- Flux does not terminate TLS. Outside a trusted network, put it behind an HTTPS reverse proxy that sets `X-Forwarded-Proto`.
 
 ## Design
 

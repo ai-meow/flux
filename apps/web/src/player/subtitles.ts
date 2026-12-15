@@ -1,4 +1,4 @@
-import type { Cue, SubtitleTrack } from "../api";
+import type { Cue, SubtitlePrefs, SubtitleTrack } from "../api";
 import { langCode } from "../format";
 
 /** Text of every cue on screen at `t`. Cues are sorted by start time. */
@@ -20,29 +20,7 @@ export function textAt(cues: Cue[] | undefined, t: number): string {
   return active.join("\n");
 }
 
-export type SubtitleSize = "S" | "M" | "L";
-
-export interface SubtitlePrefs {
-  /** Preferred languages, so a choice carries over to the next film. */
-  main: string | null;
-  second: string | null;
-  size: SubtitleSize;
-}
-
-const PREFS_KEY = "flux.subtitles";
-const DEFAULTS: SubtitlePrefs = { main: null, second: null, size: "M" };
-
-export function loadPrefs(): SubtitlePrefs {
-  try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") };
-  } catch {
-    return DEFAULTS;
-  }
-}
-
-export function savePrefs(prefs: SubtitlePrefs) {
-  localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-}
+export const DEFAULT_PREFS: SubtitlePrefs = { main: null, second: null, size: "M" };
 
 /** Timing correction is a property of one film's files, so it is kept per film. */
 export function loadOffset(movieId: number): number {

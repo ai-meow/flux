@@ -1,14 +1,18 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { imageUrl, type MovieCard } from "./api";
+import { imageUrl, type MovieCard, movieQuery } from "./api";
 import { runtime, timeLeft } from "./format";
 import { usePlayer } from "./player/context";
 
 export function Poster({ movie }: { movie: MovieCard }) {
+  const queryClient = useQueryClient();
+  // Fetch the film page as soon as the pointer or focus reaches the poster: by the click, it is there.
+  const warm = () => void queryClient.prefetchQuery(movieQuery(movie.id));
   return (
-    <Link to={`/movies/${movie.id}`} className="poster">
-      <img src={imageUrl(movie.id, "poster")} alt="" loading="lazy" />
+    <Link to={`/movies/${movie.id}`} className="poster" viewTransition onPointerEnter={warm} onFocus={warm}>
+      <img src={imageUrl(movie.id, "poster")} alt="" loading="lazy" decoding="async" />
       <strong>{movie.title}</strong>
-      <span>{[movie.year, runtime(movie.runtime)].filter(Boolean).join(" · ")}</span>
+      <span>{[movie.year, runtime(movie.runtime), movie.ratings.imdb?.toFixed(1)].filter(Boolean).join(" · ")}</span>
     </Link>
   );
 }
@@ -47,5 +51,14 @@ export function Grid({ movies }: { movies: MovieCard[] }) {
         <Poster key={movie.id} movie={movie} />
       ))}
     </div>
+  );
+}
+
+/** The film's own title artwork when there is one, plain text otherwise. */
+export function Title({ movie }: { movie: MovieCard }) {
+  return (
+    <h1>
+      {movie.hasLogo ? <img className="title-logo" src={imageUrl(movie.id, "logo")} alt={movie.title} /> : movie.title}
+    </h1>
   );
 }

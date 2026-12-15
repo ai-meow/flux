@@ -1,25 +1,27 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cuesQuery, type Movie, movieQuery, saveProgress } from "../api";
+import { cuesQuery, type Media, type Movie, mediaQuery, movieQuery, type SubtitlePrefs, saveProgress } from "../api";
 import { clock, langName } from "../format";
+import { useSubtitlePrefs } from "../session";
 import { type PlayerMode, usePlayer } from "./context";
 import { SubtitlePanel } from "./SubtitlePanel";
-import { loadOffset, loadPrefs, type SubtitlePrefs, saveOffset, savePrefs, textAt, trackFor } from "./subtitles";
+import { loadOffset, saveOffset, textAt, trackFor } from "./subtitles";
 
-export function Player({ movieId, mode }: { movieId: number; mode: PlayerMode }) {
-  const { data: movie, error } = useQuery(movieQuery(movieId));
-  if (error) return <p className="player-message">This film could not be opened.</p>;
-  if (!movie) return <p className="player-message">Opening…</p>;
-  return <Playback movie={movie} mode={mode} />;
+export default function Player({ movieId, mode }: { movieId: number; mode: PlayerMode }) {
+  const movie = useQuery(movieQuery(movieId));
+  const media = useQuery(mediaQuery(movieId));
+  if (movie.error || media.error) return <p className="player-message">This film could not be opened.</p>;
+  if (!movie.data || !media.data) return <p className="player-message">Opening…</p>;
+  return <Playback movie={movie.data} media={media.data} mode={mode} />;
 }
 
 const SIZE_SCALE = { S: 0.8, M: 1, L: 1.25 } as const;
 
-function Playback({ movie, mode }: { movie: Movie; mode: PlayerMode }) {
+function Playback({ movie, media, mode }: { movie: Movie; media: Media; mode: PlayerMode }) {
   const player = usePlayer();
   const queryClient = useQueryClient();
   const video = useRef<HTMLVideoElement>(null);
-  const { duration, mode: playMode, reason } = movie.playback;
+  const { duration, mode: playMode, reason } = media.playback;
   const remux = playMode === "remux";
 
   // Where the film resumes, unless it was nearly finished.
@@ -55,19 +57,15 @@ function Playback({ movie, mode }: { movie: Movie; mode: PlayerMode }) {
   }, []);
 
   // --- Subtitles -----------------------------------------------------------
-  const [prefs, setPrefs] = useState(loadPrefs);
+  const [prefs, setPrefs] = useSubtitlePrefs();
   const [offset, setOffset] = useState(() => loadOffset(movie.id));
-  const mainTrack = trackFor(movie.subtitles, prefs.main);
-  const secondTrack = trackFor(movie.subtitles, prefs.second);
+  const mainTrack = trackFor(media.subtitles, prefs.main);
+  const secondTrack = trackFor(media.subtitles, prefs.second);
   const mainCues = useQuery(cuesQuery(movie.id, mainTrack)).data;
   const secondCues = useQuery(cuesQuery(movie.id, secondTrack)).data;
   const [lines, setLines] = useState({ main: "", second: "" });
 
-  const updatePrefs = (patch: Partial<SubtitlePrefs>) => {
-    const next = { ...prefs, ...patch };
-    setPrefs(next);
-    savePrefs(next);
-  };
+  const updatePrefs = (patch: Partial<SubtitlePrefs>) => setPrefs({ ...prefs, ...patch });
   const updateOffset = (next: number) => {
     const rounded = Math.round(next * 10) / 10;
     setOffset(rounded);
@@ -158,7 +156,7 @@ function Playback({ movie, mode }: { movie: Movie; mode: PlayerMode }) {
 
   const hidden = idle && !paused && !panelOpen;
   const subtitleLabel = [prefs.main, prefs.second]
-    .filter((lang) => trackFor(movie.subtitles, lang))
+    .filter((lang) => trackFor(media.subtitles, lang))
     .map((lang) => lang?.toUpperCase())
     .join(" + ");
 
@@ -260,7 +258,7 @@ function Playback({ movie, mode }: { movie: Movie; mode: PlayerMode }) {
             +10
           </button>
           <span className="spacer" />
-          {mode === "full" && remux && movie.audio.length > 1 && (
+          {mode === "full" && remux && media.audio.length > 1 && (
             <select
               className="pill"
               aria-label="Audio track"
@@ -270,7 +268,7 @@ function Playback({ movie, mode }: { movie: Movie; mode: PlayerMode }) {
                 setAudio(Number(e.currentTarget.value));
               }}
             >
-              {movie.audio.map((track) => (
+              {media.audio.map((track) => (
                 <option key={track.n} value={track.n}>
                   {track.title ?? langName(track.lang)}
                 </option>
@@ -297,7 +295,7 @@ function Playback({ movie, mode }: { movie: Movie; mode: PlayerMode }) {
 
       {mode === "full" && panelOpen && (
         <SubtitlePanel
-          tracks={movie.subtitles}
+          tracks={media.subtitles}
           prefs={prefs}
           offset={offset}
           onPrefs={updatePrefs}
