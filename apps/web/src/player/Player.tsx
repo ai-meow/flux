@@ -1,7 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AudioLines,
   Captions,
+  ChevronDown,
   ChevronLeft,
+  Gauge,
   LoaderCircle,
   Maximize,
   Minimize,
@@ -409,36 +412,38 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
           )}
           <span className="spacer" />
           {full && remux && media.audio.length > 1 && (
-            <select
-              className="pill"
-              aria-label="Audio track"
-              value={audio}
-              onChange={(e) => {
-                setBase(now());
-                setAudio(Number(e.currentTarget.value));
-              }}
-            >
-              {media.audio.map((track) => (
-                <option key={track.n} value={track.n}>
-                  {trackLabel(track)}
-                </option>
-              ))}
-            </select>
-          )}
-          {full && (
-            <>
+            <label className="pill pill-select" title="Audio track">
+              <AudioLines aria-hidden="true" />
               <select
-                className="pill"
-                aria-label="Speed"
-                value={speed}
-                onChange={(e) => setSpeed(Number(e.currentTarget.value))}
+                aria-label="Audio track"
+                value={audio}
+                onChange={(e) => {
+                  setBase(now());
+                  setAudio(Number(e.currentTarget.value));
+                }}
               >
-                {SPEEDS.map((value) => (
-                  <option key={value} value={value}>
-                    {value}×
+                {media.audio.map((track) => (
+                  <option key={track.n} value={track.n}>
+                    {trackLabel(track)}
                   </option>
                 ))}
               </select>
+              <ChevronDown aria-hidden="true" className="chevron" />
+            </label>
+          )}
+          {full && (
+            <>
+              <label className="pill pill-select" title="Speed">
+                <Gauge aria-hidden="true" />
+                <select aria-label="Speed" value={speed} onChange={(e) => setSpeed(Number(e.currentTarget.value))}>
+                  {SPEEDS.map((value) => (
+                    <option key={value} value={value}>
+                      {value}×
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown aria-hidden="true" className="chevron" />
+              </label>
               <button
                 type="button"
                 className={`pill${subtitleLabel ? " pill-on" : ""}`}
