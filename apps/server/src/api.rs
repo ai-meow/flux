@@ -29,7 +29,7 @@ use crate::{
     admin,
     auth::{self, User},
     error::{ApiResult, AppError},
-    movies, playback, radarr, shows, sonarr, State,
+    media, movies, playback, radarr, shows, sonarr, State,
 };
 
 pub fn router(state: State) -> Router {
@@ -265,7 +265,14 @@ async fn image(
         }
         _ => return Err(AppError::NotFound),
     };
-    let cached = state.cfg.data.join("img").join(format!("{owner}-{id}-{kind}"));
+    let logo = kind == "logo";
+    // Logos are stored trimmed; the name keeps them apart from untrimmed ones cached by older versions.
+    let name = if logo {
+        format!("{owner}-{id}-logo-trimmed")
+    } else {
+        format!("{owner}-{id}-{kind}")
+    };
+    let cached = state.cfg.data.join("img").join(name);
     if !cached.exists() {
         let url = state
             .db
@@ -277,11 +284,16 @@ async fn image(
         let bytes = state.http.get(url).send().await?.error_for_status()?.bytes().await?;
         let partial = cached.with_extension("part");
         tokio::fs::write(&partial, &bytes).await?;
+        if logo {
+            if let Err(e) = media::trim_logo(&partial).await {
+                tracing::warn!("logo left untrimmed: {e:#}");
+            }
+        }
         tokio::fs::rename(&partial, &cached).await?;
     }
     let mut res = serve_file(&cached, req, "private, max-age=604800").await?;
     // The cache file has no extension, so say what it is: browsers will not guess (nosniff).
-    let kind = if kind == "logo" { "image/png" } else { "image/jpeg" };
+    let kind = if logo { "image/png" } else { "image/jpeg" };
     res.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
     Ok(res)

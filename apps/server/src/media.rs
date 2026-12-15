@@ -144,3 +144,38 @@ impl Stream for RemuxStream {
         Pin::new(&mut self.stdout).poll_next(cx)
     }
 }
+
+/// Cuts the transparent margins off a logo, in place. Many are drawn in the middle
+/// of a wider canvas, which would leave them misaligned with the text under them.
+pub async fn trim_logo(path: &Path) -> anyhow::Result<()> {
+    // The bounding box of everything that is not (almost) transparent.
+    let found = Command::new("ffmpeg")
+        .args(["-hide_banner", "-i"])
+        .arg(path)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            "alphaextract,bbox=min_val=24",
+            "-f",
+            "null",
+            "-",
+        ])
+        .output()
+        .await?;
+    let log = String::from_utf8_lossy(&found.stderr);
+    let Some(crop) = log.split_whitespace().rev().find(|word| word.starts_with("crop=")) else {
+        return Ok(()); // No alpha channel, or nothing but transparency.
+    };
+    let trimmed = path.with_extension("trim");
+    let out = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-i"])
+        .arg(path)
+        .args(["-frames:v", "1", "-vf", crop, "-c:v", "png", "-f", "image2"])
+        .arg(&trimmed)
+        .output()
+        .await?;
+    anyhow::ensure!(out.status.success(), "ffmpeg: {}", String::from_utf8_lossy(&out.stderr));
+    tokio::fs::rename(&trimmed, path).await?;
+    Ok(())
+}
