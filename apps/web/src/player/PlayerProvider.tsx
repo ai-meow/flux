@@ -1,0 +1,105 @@
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { type PlayerApi, PlayerContext, type PlayerMode } from "./context";
+import { Player } from "./Player";
+
+interface DocumentPictureInPicture {
+  requestWindow(options: { width: number; height: number }): Promise<Window>;
+}
+
+const documentPip = (window as { documentPictureInPicture?: DocumentPictureInPicture }).documentPictureInPicture;
+
+/** Opens a picture-in-picture window that carries the page's styles. */
+async function openPipWindow(): Promise<Window | null> {
+  if (!documentPip) return null;
+  const pip = await documentPip.requestWindow({ width: 480, height: 270 });
+  for (const sheet of document.styleSheets) {
+    try {
+      const style = pip.document.createElement("style");
+      style.textContent = Array.from(sheet.cssRules, (rule) => rule.cssText).join("\n");
+      pip.document.head.append(style);
+    } catch {
+      // Cross-origin sheets cannot be read, only linked.
+      if (!sheet.href) continue;
+      const link = pip.document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = sheet.href;
+      pip.document.head.append(link);
+    }
+  }
+  return pip;
+}
+
+/**
+ * The player lives above the router, in an element of its own, so the film
+ * keeps playing while the pages under it change, and the whole player
+ * (subtitles and controls included) can move into a picture-in-picture window.
+ */
+export function PlayerProvider({ children }: { children: ReactNode }) {
+  const [movieId, setMovieId] = useState<number | null>(null);
+  const [mode, setModeState] = useState<PlayerMode>("full");
+  const host = useMemo(() => document.createElement("div"), []);
+  const pipWindow = useRef<Window | null>(null);
+
+  const dock = useCallback(() => {
+    pipWindow.current = null;
+    document.body.append(host);
+  }, [host]);
+
+  const setMode = useCallback(
+    (next: PlayerMode) => {
+      if (next !== "pip") {
+        pipWindow.current?.close();
+        dock();
+        setModeState(next);
+        return;
+      }
+      // Must run inside the click that asked for it; falls back to the docked player.
+      void openPipWindow().then((pip) => {
+        if (!pip) return setModeState("mini");
+        pipWindow.current = pip;
+        pip.document.body.append(host);
+        pip.addEventListener("pagehide", () => {
+          if (pipWindow.current !== pip) return;
+          dock();
+          setModeState("mini");
+        });
+        setModeState("pip");
+      });
+    },
+    [host, dock],
+  );
+
+  const api = useMemo<PlayerApi>(
+    () => ({
+      play: (id) => {
+        setMovieId(id);
+        setMode("full");
+      },
+      setMode,
+      close: () => {
+        pipWindow.current?.close();
+        dock();
+        setMovieId(null);
+      },
+    }),
+    [setMode, dock],
+  );
+
+  useEffect(() => {
+    host.className = `player player-${mode}`;
+  }, [host, mode]);
+
+  useEffect(() => {
+    if (movieId === null) host.remove();
+    else if (!host.isConnected) document.body.append(host);
+    return () => host.remove();
+  }, [host, movieId]);
+
+  return (
+    <PlayerContext value={api}>
+      {children}
+      {movieId !== null && createPortal(<Player key={movieId} movieId={movieId} mode={mode} />, host)}
+    </PlayerContext>
+  );
+}

@@ -1,0 +1,20 @@
+/* Generated from packages/tokens/tokens.json. Do not edit. */
+:root {
+  --bg: #0a0b0d;
+  --panel: #14161a;
+  --raised: #1c1f25;
+  --line: #2a2e36;
+  --line-strong: #3a3f49;
+  --text: #f3f1ea;
+  --soft: #c9cbd1;
+  --muted: #a9acb4;
+  --accent: #d2f25a;
+  --subtitle-second: #e8f7a8;
+  --black: #000000;
+  --display: "Space Grotesk Variable", system-ui, sans-serif;
+  --body: "Inter Variable", system-ui, sans-serif;
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-panel: 20px;
+  --radius-hero: 24px;
+}

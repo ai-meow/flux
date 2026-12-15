@@ -1,0 +1,310 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cuesQuery, type Movie, movieQuery, saveProgress } from "../api";
+import { clock, langName } from "../format";
+import { type PlayerMode, usePlayer } from "./context";
+import { SubtitlePanel } from "./SubtitlePanel";
+import { loadOffset, loadPrefs, type SubtitlePrefs, saveOffset, savePrefs, textAt, trackFor } from "./subtitles";
+
+export function Player({ movieId, mode }: { movieId: number; mode: PlayerMode }) {
+  const { data: movie, error } = useQuery(movieQuery(movieId));
+  if (error) return <p className="player-message">This film could not be opened.</p>;
+  if (!movie) return <p className="player-message">Opening…</p>;
+  return <Playback movie={movie} mode={mode} />;
+}
+
+const SIZE_SCALE = { S: 0.8, M: 1, L: 1.25 } as const;
+
+function Playback({ movie, mode }: { movie: Movie; mode: PlayerMode }) {
+  const player = usePlayer();
+  const queryClient = useQueryClient();
+  const video = useRef<HTMLVideoElement>(null);
+  const { duration, mode: playMode, reason } = movie.playback;
+  const remux = playMode === "remux";
+
+  // Where the film resumes, unless it was nearly finished.
+  const [resumeAt] = useState(() => {
+    const p = movie.progress?.position ?? 0;
+    return p > 30 && p < duration * 0.95 ? p : 0;
+  });
+  // A remuxed stream cannot be seeked: each seek asks the server for a new stream
+  // starting at `base`, and the film's clock is `base` plus the stream's own clock.
+  const [base, setBase] = useState(remux ? resumeAt : 0);
+  const [audio, setAudio] = useState(0);
+  const [time, setTime] = useState(resumeAt);
+  const [paused, setPaused] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+
+  const src = remux ? `/api/movies/${movie.id}/remux?t=${base}&a=${audio}` : `/api/movies/${movie.id}/stream`;
+  const now = useCallback(() => base + (video.current?.currentTime ?? 0), [base]);
+
+  const seek = useCallback(
+    (to: number) => {
+      const t = Math.min(Math.max(0, to), Math.max(0, duration - 2));
+      setTime(t);
+      if (remux) setBase(t);
+      else if (video.current) video.current.currentTime = t;
+    },
+    [remux, duration],
+  );
+
+  const toggle = useCallback(() => {
+    const v = video.current;
+    if (v) void (v.paused ? v.play() : v.pause());
+  }, []);
+
+  // --- Subtitles -----------------------------------------------------------
+  const [prefs, setPrefs] = useState(loadPrefs);
+  const [offset, setOffset] = useState(() => loadOffset(movie.id));
+  const mainTrack = trackFor(movie.subtitles, prefs.main);
+  const secondTrack = trackFor(movie.subtitles, prefs.second);
+  const mainCues = useQuery(cuesQuery(movie.id, mainTrack)).data;
+  const secondCues = useQuery(cuesQuery(movie.id, secondTrack)).data;
+  const [lines, setLines] = useState({ main: "", second: "" });
+
+  const updatePrefs = (patch: Partial<SubtitlePrefs>) => {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    savePrefs(next);
+  };
+  const updateOffset = (next: number) => {
+    const rounded = Math.round(next * 10) / 10;
+    setOffset(rounded);
+    saveOffset(movie.id, rounded);
+  };
+
+  useEffect(() => {
+    // Driven by the window the video is shown in: the picture-in-picture
+    // window keeps animating when the main tab is in the background.
+    let frame = 0;
+    let view: Window = window;
+    const tick = () => {
+      const t = now() - offset;
+      const next = { main: textAt(mainCues, t), second: textAt(secondCues, t) };
+      setLines((prev) => (prev.main === next.main && prev.second === next.second ? prev : next));
+      view = video.current?.ownerDocument.defaultView ?? window;
+      frame = view.requestAnimationFrame(tick);
+    };
+    tick();
+    return () => view.cancelAnimationFrame(frame);
+  }, [mainCues, secondCues, offset, now]);
+
+  // --- Progress ------------------------------------------------------------
+  // Kept in a ref so the last position is still known once the video is gone.
+  const position = useRef(resumeAt);
+  const persist = useCallback(() => {
+    if (position.current > 0) saveProgress(movie.id, { position: position.current, duration });
+  }, [movie.id, duration]);
+
+  useEffect(() => {
+    const timer = setInterval(() => !video.current?.paused && persist(), 10_000);
+    return () => {
+      clearInterval(timer);
+      persist();
+    };
+  }, [persist]);
+
+  useEffect(
+    () => () => {
+      // The home page and the film page show progress: refresh them on close.
+      void queryClient.invalidateQueries({ queryKey: ["home"] });
+      void queryClient.invalidateQueries({ queryKey: ["movie", movie.id] });
+    },
+    [queryClient, movie.id],
+  );
+
+  // Moving the video into or out of the picture-in-picture window pauses it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the mode changes
+  useEffect(() => {
+    const v = video.current;
+    if (v && !paused) void v.play().catch(() => setPaused(true));
+  }, [mode]);
+
+  // --- Controls ------------------------------------------------------------
+  useEffect(() => {
+    if (mode !== "full") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey) return;
+      const actions: Record<string, () => void> = {
+        " ": toggle,
+        k: toggle,
+        ArrowLeft: () => seek(now() - 10),
+        ArrowRight: () => seek(now() + 10),
+        f: () =>
+          void (document.fullscreenElement
+            ? document.exitFullscreen()
+            : video.current?.parentElement?.requestFullscreen()),
+        p: () => player.setMode("pip"),
+        s: () => setPanelOpen((open) => !open),
+        Escape: () => (panelOpen ? setPanelOpen(false) : player.setMode("mini")),
+      };
+      const action = actions[e.key];
+      if (!action) return;
+      e.preventDefault();
+      action();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode, toggle, seek, now, player, panelOpen]);
+
+  const idleTimer = useRef(0);
+  const wake = () => {
+    setIdle(false);
+    clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => setIdle(true), 3000);
+  };
+  useEffect(() => () => clearTimeout(idleTimer.current), []);
+
+  const hidden = idle && !paused && !panelOpen;
+  const subtitleLabel = [prefs.main, prefs.second]
+    .filter((lang) => trackFor(movie.subtitles, lang))
+    .map((lang) => lang?.toUpperCase())
+    .join(" + ");
+
+  return (
+    <div className={`stage${hidden ? " stage-idle" : ""}`} onPointerMove={wake} onPointerDown={wake}>
+      {/* biome-ignore lint/a11y/useMediaCaption: subtitles are drawn by the player itself */}
+      <video
+        ref={video}
+        src={src}
+        autoPlay
+        playsInline
+        onClick={toggle}
+        onLoadedMetadata={(e) => {
+          if (!remux && resumeAt && e.currentTarget.currentTime < 1) e.currentTarget.currentTime = resumeAt;
+        }}
+        onTimeUpdate={() => {
+          position.current = now();
+          setTime(position.current);
+        }}
+        onPlay={() => setPaused(false)}
+        onPause={() => {
+          setPaused(true);
+          persist();
+        }}
+      />
+
+      <div
+        className="subtitles"
+        style={{ "--sub-scale": SIZE_SCALE[prefs.size] } as React.CSSProperties}
+        aria-live="off"
+      >
+        {lines.second && <p className="subtitle-second">{lines.second}</p>}
+        {lines.main && <p className="subtitle-main">{lines.main}</p>}
+      </div>
+
+      <header className="stage-top">
+        {mode === "full" && (
+          <button
+            type="button"
+            className="round"
+            aria-label="Keep watching in a corner"
+            onClick={() => player.setMode("mini")}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </button>
+        )}
+        <div className="stage-title">
+          <strong>{movie.title}</strong>
+          {mode === "full" && <span>{remux ? `Converting sound on the fly (${reason})` : "Direct play"}</span>}
+        </div>
+        {mode !== "full" && (
+          <button
+            type="button"
+            className="round"
+            aria-label="Back to the full player"
+            onClick={() => player.setMode("full")}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" />
+            </svg>
+          </button>
+        )}
+        {mode !== "full" && (
+          <button type="button" className="round" aria-label="Stop" onClick={player.close}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 5l14 14M19 5L5 19" />
+            </svg>
+          </button>
+        )}
+      </header>
+
+      <footer className="stage-bottom">
+        <div className="scrub">
+          <span>{clock(time)}</span>
+          <input
+            type="range"
+            aria-label="Position"
+            min={0}
+            max={duration}
+            step={1}
+            value={time}
+            style={{ "--played": `${(time / duration) * 100}%` } as React.CSSProperties}
+            onChange={(e) => seek(Number(e.currentTarget.value))}
+          />
+          <span>−{clock(duration - time)}</span>
+        </div>
+        <div className="controls">
+          <button type="button" className="round" aria-label="Back 10 seconds" onClick={() => seek(now() - 10)}>
+            −10
+          </button>
+          <button type="button" className="round round-main" aria-label={paused ? "Play" : "Pause"} onClick={toggle}>
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="filled">
+              {paused ? <path d="M7 4l13 8-13 8z" /> : <path d="M6 4h4v16H6zM14 4h4v16h-4z" />}
+            </svg>
+          </button>
+          <button type="button" className="round" aria-label="Forward 10 seconds" onClick={() => seek(now() + 10)}>
+            +10
+          </button>
+          <span className="spacer" />
+          {mode === "full" && remux && movie.audio.length > 1 && (
+            <select
+              className="pill"
+              aria-label="Audio track"
+              value={audio}
+              onChange={(e) => {
+                setBase(now());
+                setAudio(Number(e.currentTarget.value));
+              }}
+            >
+              {movie.audio.map((track) => (
+                <option key={track.n} value={track.n}>
+                  {track.title ?? langName(track.lang)}
+                </option>
+              ))}
+            </select>
+          )}
+          {mode === "full" && (
+            <>
+              <button
+                type="button"
+                className={`pill${subtitleLabel ? " pill-on" : ""}`}
+                aria-expanded={panelOpen}
+                onClick={() => setPanelOpen((open) => !open)}
+              >
+                {subtitleLabel ? `Subtitles ${subtitleLabel}` : "Subtitles"}
+              </button>
+              <button type="button" className="pill" onClick={() => player.setMode("pip")}>
+                Picture-in-picture
+              </button>
+            </>
+          )}
+        </div>
+      </footer>
+
+      {mode === "full" && panelOpen && (
+        <SubtitlePanel
+          tracks={movie.subtitles}
+          prefs={prefs}
+          offset={offset}
+          onPrefs={updatePrefs}
+          onOffset={updateOffset}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

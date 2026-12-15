@@ -1,0 +1,72 @@
+import type { MovieCard } from "./api";
+
+/** 132 → "2 h 12" */
+export function runtime(minutes: number | null): string | null {
+  if (!minutes) return null;
+  const h = Math.floor(minutes / 60);
+  const m = String(minutes % 60).padStart(2, "0");
+  return h ? `${h} h ${m}` : `${minutes} min`;
+}
+
+/** 2832 → "47:12", 5108 → "1:25:08" */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(s / 3600);
+  return h ? `${h}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
+}
+
+export function timeLeft(p: { position: number; duration: number }): string {
+  return `${runtime(Math.max(1, Math.round((p.duration - p.position) / 60)))} left`;
+}
+
+export function quality(movie: MovieCard): string | null {
+  const height = Number(movie.resolution?.split("x")[1]);
+  const width = Number(movie.resolution?.split("x")[0]);
+  if (!width) return null;
+  // Cropped films (2.39:1) keep their width, so judge by either side.
+  if (width >= 3800 || height >= 2000) return "4K";
+  if (width >= 1900 || height >= 1000) return "1080p";
+  if (width >= 1200 || height >= 700) return "720p";
+  return "SD";
+}
+
+export function audio(movie: MovieCard): string | null {
+  if (!movie.audioCodec) return null;
+  const layout = { 1: "mono", 2: "stereo", 6: "5.1", 8: "7.1" }[Math.round(movie.audioChannels ?? 0)];
+  return layout ? `${movie.audioCodec} ${layout}` : movie.audioCodec;
+}
+
+const TWO_LETTER: Record<string, string> = {
+  fre: "fr",
+  fra: "fr",
+  eng: "en",
+  kor: "ko",
+  ita: "it",
+  spa: "es",
+  ger: "de",
+  deu: "de",
+  jpn: "ja",
+  chi: "zh",
+  zho: "zh",
+  por: "pt",
+};
+
+/** "fre" → "fr"; unknown or undetermined → null */
+export function langCode(raw: string | null): string | null {
+  if (!raw || raw === "und") return null;
+  const code = raw.toLowerCase();
+  return TWO_LETTER[code] ?? code;
+}
+
+/** "fr" → "Français", each language named in itself. */
+export function langName(raw: string | null): string {
+  const code = langCode(raw);
+  if (!code) return "Unknown";
+  try {
+    const name = new Intl.DisplayNames([code], { type: "language" }).of(code) ?? code;
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  } catch {
+    return code;
+  }
+}

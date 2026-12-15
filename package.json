@@ -1,0 +1,15 @@
+{
+  "name": "flux",
+  "private": true,
+  "packageManager": "pnpm@10.32.1",
+  "scripts": {
+    "dev:server": "cargo run",
+    "dev:web": "pnpm --filter @flux/web dev",
+    "tokens": "node packages/tokens/build.mjs",
+    "build": "pnpm --filter @flux/web build && cargo build --release",
+    "check": "node scripts/check.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11"
+  }
+}
