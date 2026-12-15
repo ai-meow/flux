@@ -7,6 +7,7 @@ export function Shows() {
   if (!data) return null;
   return (
     <section>
+      <title>Shows · Flux</title>
       <h2>Shows · {data.length}</h2>
       <ShowGrid shows={data} />
     </section>

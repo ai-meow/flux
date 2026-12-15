@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { type Episode, imageUrl, showQuery, stillUrl } from "../api";
-import { Bar, episodeQueue, seasonCount, Title } from "../components";
+import { Back, Bar, episodeQueue, seasonCount, Title } from "../components";
 import { episodeLabel, runtime } from "../format";
 import { usePlayer } from "../player/context";
 
@@ -24,6 +24,8 @@ export function ShowPage() {
 
   return (
     <>
+      <title>{`${show.title} · Flux`}</title>
+      <Back to="/shows" label="Shows" />
       <section className="detail">
         <img className="detail-poster" src={imageUrl("show", show.id, "poster")} alt="" />
         <div className="detail-text">

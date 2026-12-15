@@ -27,16 +27,14 @@ export function Home() {
 
   return (
     <>
+      <title>Flux</title>
       {hero && (
         <section className="hero">
           <img src={hero.image} alt="" />
           <div className="hero-text">
-            <p className="eyebrow">
-              {resume ? (resume.progress ? "Pick up where you left off" : "Next episode") : "Just added"}
-            </p>
             <Title owner={hero.kind === "movie" ? "movie" : "show"} of={hero} />
             <p className="tags">
-              <span>{hero.detail}</span>
+              <span>{resume ? hero.detail : `Just added · ${hero.detail}`}</span>
             </p>
             {hero.progress && (
               <p className="hero-progress">
@@ -46,7 +44,7 @@ export function Home() {
             )}
             <p className="actions">
               <button type="button" className="button button-primary" onClick={() => void play(hero)}>
-                {hero.progress ? "Resume" : "Play"}
+                {hero.progress ? "Resume" : hero.kind === "episode" ? "Play next episode" : "Play"}
               </button>
               <Link to={itemLink(hero)} className="button" viewTransition>
                 Details

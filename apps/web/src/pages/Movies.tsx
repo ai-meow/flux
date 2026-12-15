@@ -7,6 +7,7 @@ export function Movies() {
   if (!data) return null;
   return (
     <section>
+      <title>Movies · Flux</title>
       <h2>Movies · {data.length}</h2>
       <MovieGrid movies={data} />
     </section>
