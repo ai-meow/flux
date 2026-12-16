@@ -15,7 +15,7 @@ if (raw.length) {
 }
 
 run("node packages/tokens/build.mjs");
-run("git diff --exit-code -- apps/web/src/tokens.css");
+run("git diff --exit-code -- apps/web/src/tokens.css apps/tv/app/src/main/kotlin/flux/tv/Tokens.kt");
 run("pnpm exec biome check .");
 run("pnpm --filter @flux/web typecheck");
 run("cargo fmt --check");

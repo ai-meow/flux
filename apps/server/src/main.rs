@@ -2,6 +2,7 @@ mod admin;
 mod api;
 mod auth;
 mod config;
+mod connect;
 mod db;
 mod error;
 mod library;
@@ -29,6 +30,7 @@ pub struct AppState {
     pub db: Db,
     pub http: reqwest::Client,
     pub throttle: auth::Throttle,
+    pub devices: connect::Devices,
     /// Wakes the library sync before its next scheduled run.
     pub sync_now: Notify,
     /// Stills are cut one at a time: the server is a small machine.
@@ -70,6 +72,7 @@ async fn main() -> anyhow::Result<()> {
         db,
         http,
         throttle: auth::Throttle::default(),
+        devices: connect::Devices::default(),
         sync_now: Notify::new(),
         stills: tokio::sync::Semaphore::new(1),
         settings: RwLock::new(settings),

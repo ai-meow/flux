@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same rule as no_backup.xml, in the form Android 11 and older read. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>

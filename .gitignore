@@ -8,3 +8,9 @@ dist/
 # Local design tooling (Impeccable)
 .claude/
 .impeccable/
+
+# Android
+.gradle/
+build/
+local.properties
+.kotlin/

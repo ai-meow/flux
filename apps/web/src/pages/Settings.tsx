@@ -8,7 +8,7 @@ import { ErrorLine, useSubtitlePrefs, useUser } from "../session";
 const LANGUAGES = ["fr", "en", "ko", "it", "es", "de", "ja"];
 
 const SECTIONS = [
-  { to: "/settings", title: "You", about: "Subtitles, password, sign out", adminOnly: false },
+  { to: "/settings", title: "You", about: "Subtitles, TV, password, sign out", adminOnly: false },
   { to: "/settings/server", title: "Server", about: "Library source and API keys", adminOnly: true },
   { to: "/settings/accounts", title: "Accounts", about: "Who can use Flux, and as what", adminOnly: true },
 ];
@@ -115,6 +115,7 @@ function You() {
           </select>
         </Field>
       </Card>
+      <DeviceCard />
       <PasswordCard />
       <Card title={`Signed in as ${user.name}`}>
         <p className="actions">
@@ -124,6 +125,42 @@ function You() {
         </p>
       </Card>
     </>
+  );
+}
+
+/** Signs in a television: it shows a code, and it is typed here. */
+function DeviceCard() {
+  const [code, setCode] = useState("");
+  const connect = useMutation({ mutationFn: () => auth.connectDevice(code), onSuccess: () => setCode("") });
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    connect.mutate();
+  };
+  return (
+    <Card title="Connect a TV">
+      <p className="muted">Open Flux on the television and type the code it shows. It signs in as you.</p>
+      <form onSubmit={onSubmit}>
+        <Field label="Code">
+          <input
+            className="code"
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="\d{6}"
+            placeholder="000000"
+            required
+          />
+        </Field>
+        <p className="actions">
+          <button type="submit" className="button button-primary" disabled={connect.isPending}>
+            Connect
+          </button>
+          {connect.isSuccess && <span className="muted">Connected. The television is signing in.</span>}
+          <ErrorLine error={connect.error} />
+        </p>
+      </form>
+    </Card>
   );
 }
 

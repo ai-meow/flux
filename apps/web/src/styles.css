@@ -844,6 +844,13 @@ main > .about {
   background: var(--bg);
 }
 
+/* A code read off another screen: digits spaced so they are easy to compare. */
+.card input.code {
+  max-width: 11ch;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.18em;
+}
 .card label small,
 .accounts small {
   color: var(--muted);
