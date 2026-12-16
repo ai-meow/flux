@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tile on the television's home screen: 16:9, the name in the accent colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp" android:height="90dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0a0b0d" android:pathData="M0,0h320v180h-320z" />
+    <!-- F L U X drawn as strokes, so the tile needs no font. -->
+    <path android:strokeColor="#d2f25a" android:strokeWidth="12" android:strokeLineCap="square" android:strokeLineJoin="miter"
+        android:pathData="M76,118V62h34M76,90h26 M134,62v56h32 M190,62v36a16,16 0,0 0,32 0V62 M246,62l34,56M280,62l-34,56" />
+</vector>

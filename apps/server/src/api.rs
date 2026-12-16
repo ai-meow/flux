@@ -28,6 +28,7 @@ use tower_http::{
 use crate::{
     admin,
     auth::{self, User},
+    connect,
     error::{ApiResult, AppError},
     media, movies, playback, radarr, shows, sonarr, State,
 };
@@ -60,12 +61,15 @@ pub fn router(state: State) -> Router {
         .route("/auth/logout", post(auth::logout))
         .route("/me/prefs", put(auth::save_prefs))
         .route("/me/password", put(auth::change_password))
+        .route("/me/devices", post(connect::approve))
         .nest("/admin", admin)
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_user));
     let public = Router::new()
         .route("/auth/state", get(auth::state))
         .route("/auth/login", post(auth::login))
-        .route("/auth/setup", post(auth::setup));
+        .route("/auth/setup", post(auth::setup))
+        .route("/auth/connect", post(connect::open))
+        .route("/auth/connect/claim", post(connect::claim));
     let api = public
         .merge(private)
         .fallback(|| async { AppError::NotFound })

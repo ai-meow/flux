@@ -15,6 +15,7 @@ Android TV app next.
 | ----------------- | ---------------------------------------------------------------- |
 | `apps/server`     | Rust server (axum, SQLite, ffmpeg as a subprocess)               |
 | `apps/web`        | Web app (React, Vite), served by the server in production        |
+| `apps/tv`         | Android TV app (Kotlin, Compose, Media3)                         |
 | `packages/tokens` | Design tokens, the single source of the look for every front end |
 | `deploy/unraid`   | Unraid container template                                        |
 
@@ -51,11 +52,33 @@ docker run -d --name flux --restart unless-stopped -p 4680:4680 \
 On Unraid, copy `deploy/unraid/flux.xml` to `/boot/config/plugins/dockerMan/templates-user/my-flux.xml`,
 then **Docker › Add Container** and pick the `flux` template.
 
+## Android TV
+
+`apps/tv` is the app for televisions and projectors running Android TV 8 or later. It plays
+files as they are, straight from the server, and only asks for a repackaged stream when the
+device cannot decode a file's sound.
+
+```sh
+cd apps/tv
+./gradlew assembleDebug                      # needs JDK 21 and the Android SDK
+adb connect <television address>             # developer options › network debugging
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Every pull request and every push to `main` also builds the APK: it is the `flux-tv` artifact of
+the CI run. On first start the app asks for the server's address, then shows a six-digit code.
+Type it in the web app under **Settings › Connect a TV**, signed in as the person the television
+should belong to. No password is ever typed with a remote.
+
+The fonts in `apps/tv/app/src/main/res/font` are Inter and Space Grotesk, under the SIL Open Font
+Licence; the icons are Lucide outlines, under the ISC licence.
+
 ## Accounts and security
 
 - Two roles: admins manage the server settings and the accounts; members only their own preferences.
 - Passwords are stored as Argon2id hashes. Sessions are random tokens in an `HttpOnly`, `SameSite=Lax` cookie; the database keeps only their SHA-256.
 - Every API route needs a session unless listed as public in `apps/server/src/api.rs`; admin routes also check the role.
+- A television signs in with a code approved from an existing session: the code names the request, the session goes to the device holding the secret issued with it, and codes expire after ten minutes.
 - Requests that change something are refused when they come from another site. Sign-in is locked for a minute after five failures.
 - API keys are write-only: the app can replace them but never reads them back.
 - Flux does not terminate TLS. Outside a trusted network, put it behind an HTTPS reverse proxy that sets `X-Forwarded-Proto`.

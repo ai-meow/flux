@@ -211,6 +211,8 @@ export const auth = {
   setUp: (name: string, password: string) => request<void>("/auth/setup", "POST", { name, password }),
   signOut: () => request<void>("/auth/logout", "POST"),
   savePrefs: (prefs: User["prefs"]) => request<void>("/me/prefs", "PUT", prefs),
+  /** Lets in the device that shows this code, signed in as the current user. */
+  connectDevice: (code: string) => request<void>("/me/devices", "POST", { code }),
   changePassword: (current: string, next: string) => request<void>("/me/password", "PUT", { current, new: next }),
 };
 

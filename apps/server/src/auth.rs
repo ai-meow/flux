@@ -113,7 +113,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn token_hash(token: &str) -> String {
+pub fn token_hash(token: &str) -> String {
     hex(&Sha256::digest(token.as_bytes()))
 }
 
@@ -136,14 +136,19 @@ fn set_cookie(headers: &HeaderMap, token: &str, max_age: u32) -> [(header::Heade
     )]
 }
 
-async fn start_session(
+/// 256 bits nobody can guess.
+pub fn random_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    hex(&bytes)
+}
+
+pub async fn start_session(
     state: &State,
     headers: &HeaderMap,
     user_id: i64,
 ) -> ApiResult<[(header::HeaderName, String); 1]> {
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    let token = hex(&bytes);
+    let token = random_token();
     let hash = token_hash(&token);
     state
         .db
@@ -232,7 +237,7 @@ pub async fn same_origin(req: Request, next: Next) -> ApiResult<Response> {
 pub struct Throttle(Mutex<HashMap<String, (u32, Instant)>>);
 
 impl Throttle {
-    fn locked(&self, name: &str) -> bool {
+    pub fn locked(&self, name: &str) -> bool {
         let mut attempts = self.0.lock().expect("throttle mutex poisoned");
         attempts.retain(|_, (_, last)| last.elapsed() < LOCKOUT);
         attempts
@@ -240,7 +245,7 @@ impl Throttle {
             .is_some_and(|(failures, _)| *failures >= MAX_FAILURES)
     }
 
-    fn record(&self, name: &str, success: bool) {
+    pub fn record(&self, name: &str, success: bool) {
         let mut attempts = self.0.lock().expect("throttle mutex poisoned");
         if success {
             attempts.remove(name);
