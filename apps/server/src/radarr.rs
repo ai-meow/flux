@@ -231,6 +231,71 @@ pub async fn sync_credits(state: &State) -> anyhow::Result<usize> {
     Ok(pending.len())
 }
 
+/// Asks TMDB what it recommends after the films someone liked or finished, once per film.
+/// Returns how many lists were fetched.
+pub async fn sync_similar(state: &State) -> anyhow::Result<usize> {
+    let key = state.settings().tmdb_key;
+    if key.is_empty() {
+        return Ok(0);
+    }
+    let pending: Vec<(i64, i64)> = state
+        .db
+        .call(|conn| {
+            conn.prepare(
+                "SELECT m.id, m.tmdb_id FROM movies m
+                 WHERE m.similar_synced = 0 AND m.tmdb_id IS NOT NULL
+                   AND (EXISTS (SELECT 1 FROM likes l WHERE l.kind = 'movie' AND l.item_id = m.id)
+                     OR EXISTS (SELECT 1 FROM progress p WHERE p.video_id = m.video_id AND p.position_s >= p.duration_s * 0.95))",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect()
+        })
+        .await?;
+    for &(id, tmdb_id) in &pending {
+        let found: Value = state
+            .http
+            .get(format!("https://api.themoviedb.org/3/movie/{tmdb_id}/recommendations"))
+            .query(&[("api_key", key.as_str())])
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            // The address carries the key: keep it out of the logs.
+            .map_err(reqwest::Error::without_url)?
+            .json()
+            .await?;
+        let films: Vec<(i64, String, Option<i64>, Option<String>)> = found["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|film| {
+                let year = film["release_date"]
+                    .as_str()
+                    .and_then(|date| date.get(..4)?.parse().ok());
+                let poster = film["poster_path"]
+                    .as_str()
+                    .map(|path| format!("https://image.tmdb.org/t/p/original{path}"));
+                Some((film["id"].as_i64()?, film["title"].as_str()?.to_owned(), year, poster))
+            })
+            .collect();
+        state
+            .db
+            .call(move |conn| {
+                let tx = conn.transaction()?;
+                tx.execute("DELETE FROM similar WHERE movie_id = ?1", [id])?;
+                for (ord, (tmdb_id, title, year, poster)) in films.iter().enumerate() {
+                    tx.execute(
+                        "INSERT INTO similar (movie_id, ord, tmdb_id, title, year, poster_url) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        (id, ord, tmdb_id, title, year, poster),
+                    )?;
+                }
+                tx.execute("UPDATE movies SET similar_synced = 1 WHERE id = ?1", [id])?;
+                tx.commit()
+            })
+            .await?;
+    }
+    Ok(pending.len())
+}
+
 /// Looks up a title logo on TMDB for films not checked yet. Returns how many have one.
 pub async fn sync_logos(state: &State) -> anyhow::Result<usize> {
     let key = state.settings().tmdb_key;

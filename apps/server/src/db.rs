@@ -6,7 +6,7 @@ use std::{
 use rusqlite::Connection;
 
 /// Applied in order; `PRAGMA user_version` records how many have run.
-const MIGRATIONS: [&str; 6] = [
+const MIGRATIONS: [&str; 7] = [
     "CREATE TABLE IF NOT EXISTS movies (
         id            INTEGER PRIMARY KEY,   -- Radarr id
         tmdb_id       INTEGER,
@@ -158,6 +158,17 @@ const MIGRATIONS: [&str; 6] = [
         item_id  INTEGER NOT NULL,
         PRIMARY KEY (user_id, kind, item_id)
     );",
+    // What TMDB recommends after a film, whether the library holds it or not.
+    "CREATE TABLE similar (
+        movie_id    INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+        ord         INTEGER NOT NULL,
+        tmdb_id     INTEGER NOT NULL,
+        title       TEXT NOT NULL,
+        year        INTEGER,
+        poster_url  TEXT,
+        PRIMARY KEY (movie_id, ord)
+    );
+    ALTER TABLE movies ADD COLUMN similar_synced INTEGER NOT NULL DEFAULT 0;",
 ];
 
 /// One connection behind a mutex: a single writer by construction.
