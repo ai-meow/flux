@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -28,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,14 +71,14 @@ import java.util.Locale
 /** Kept clear of the screen's edges, which some televisions cut off. */
 val Edge = 48.dp
 
-private const val COLUMNS = 7
+private const val COLUMNS = 8
 
 private enum class Tab(val title: String) { Home("Home"), Films("Films"), Shows("Shows"), Search("Search"), Settings("Settings") }
 
 /** The way in: what to resume and what is new, the whole library by kind, and a search. */
 @Composable
 fun Browse(account: Account, open: (Screen) -> Unit) {
-    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    var tab by rememberSaveable { mutableStateOf(if (account.switched) Tab.Settings else Tab.Home) }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Edge).padding(top = 24.dp, bottom = 6.dp),
@@ -102,8 +104,8 @@ fun Browse(account: Account, open: (Screen) -> Unit) {
         CompositionLocalProvider(LocalScreen provides "${LocalScreen.current}/$tab") {
             when (tab) {
                 Tab.Home -> Loaded("home", { it.home() }) { HomeRows(it, open) }
-                Tab.Films -> Loaded("movies", { it.movies() }) { films -> PosterGrid(films, emptyList(), open) }
-                Tab.Shows -> Loaded("shows", { it.shows() }) { shows -> PosterGrid(emptyList(), shows, open) }
+                Tab.Films -> Loaded("movies", { it.movies() }) { wall -> PosterGrid(wall.items, emptyList(), open, starts = wall.starts) }
+                Tab.Shows -> Loaded("shows", { it.shows() }) { wall -> PosterGrid(emptyList(), wall.items, open, starts = wall.starts) }
                 Tab.Search -> Search(open)
                 Tab.Settings -> Settings(account)
             }
@@ -133,20 +135,25 @@ private fun HomeRows(home: Home, open: (Screen) -> Unit) {
     }
     // The remote starts on the first card of the first row.
     val firstRow = if (home.resume.isNotEmpty()) "resume" else home.rows.firstOrNull()?.id
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (home.resume.isNotEmpty()) {
             item("resume", contentType = "resume") {
                 Shelf("Continue watching") {
                     items(home.resume, key = { it.videoId }, contentType = { "resume" }) { item ->
-                        Pressable({ resume(item) }, Modifier.width(212.dp).focusKey("resume/${item.videoId}", first = home.resume.first() == item)) {
-                            Column {
-                                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Tokens.Panel)) {
+                        Pressable({ resume(item) }, Modifier.width(478.dp).focusKey("resume/${item.videoId}", first = home.resume.first() == item), lift = 1.025f) {
+                            Row(Modifier.fillMaxWidth().background(Tokens.Panel), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.width(174.dp).height(96.dp)) {
                                     AsyncImage(app.session.server + item.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     ProgressLine(item.progress)
                                 }
-                                Column(Modifier.fillMaxWidth().background(Tokens.Panel).padding(horizontal = 12.dp, vertical = 9.dp)) {
-                                    Label(item.title, style = Type.Title, lines = 1)
+                                Column(Modifier.padding(horizontal = 16.dp)) {
+                                    Label(item.title, style = Type.Heading, lines = 1)
                                     Label(item.detail, style = Type.Small, color = Tokens.Muted, lines = 1)
+                                    Row(Modifier.padding(top = 5.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                                        Icon(Icons.Play, Tokens.Accent, 16.dp)
+                                        val action = if (item.progress != null) "Resume" else if (item.movie) "Play" else "Play next episode"
+                                        Label(action, style = Type.Title, color = Tokens.Accent)
+                                    }
                                 }
                             }
                         }
@@ -159,10 +166,10 @@ private fun HomeRows(home: Home, open: (Screen) -> Unit) {
             Shelf(row.title) {
                 // The row's name is part of each key: the same film can sit in two rows.
                 items(row.films, key = { it.id }, contentType = { "poster" }) { film ->
-                    FilmPoster(film, leads && row.films.first() == film, Modifier.width(120.dp), open, row.id)
+                    FilmPoster(film, leads && row.films.first() == film, Modifier.width(111.dp), open, row.id)
                 }
                 items(row.shows, key = { it.id }, contentType = { "poster" }) { show ->
-                    ShowPoster(show, leads && row.shows.first() == show, Modifier.width(120.dp), open, row.id)
+                    ShowPoster(show, leads && row.shows.first() == show, Modifier.width(111.dp), open, row.id)
                 }
             }
         }
@@ -179,23 +186,36 @@ private fun Shelf(title: String, content: LazyListScope.() -> Unit) {
     }
 }
 
-/**
- * Films then shows, as a wall of posters. Right at the end of a row goes on to
- * the start of the next one, and left at its start back to the end of the one
- * before, so the wall reads like a page.
- */
+/** Left at a row's start opens the index on a wall. Search keeps its wrapping rows. */
 @Composable
-private fun PosterGrid(films: List<MovieCard>, shows: List<ShowCard>, open: (Screen) -> Unit, columns: Int = COLUMNS, start: Dp = Edge) {
+private fun PosterGrid(films: List<MovieCard>, shows: List<ShowCard>, open: (Screen) -> Unit, columns: Int = COLUMNS, start: Dp = Edge, starts: Map<Char, Int> = emptyMap()) {
     val focus = LocalFocusManager.current
     // Posters carry no words, so the one under the remote is named above the wall.
     var spot by remember { mutableStateOf<Spot?>(null) }
-    val show = { it: Spot -> Modifier.onFocusChanged { state -> if (state.isFocused) spot = it } }
+    val grid = rememberLazyGridState()
+    var current by remember { mutableIntStateOf(0) }
+    var enter by remember { mutableStateOf(false) }
+    var jump by remember { mutableStateOf<Int?>(null) }
+    val target = remember { FocusRequester() }
+    LaunchedEffect(jump) {
+        val index = jump ?: return@LaunchedEffect
+        grid.scrollToItem(index)
+        target.tryFocus()
+        jump = null
+    }
     val last = films.size + shows.size - 1
-    val wrap = { index: Int ->
-        Modifier.onPreviewKeyEvent { event ->
+    val wrap = { index: Int, name: Spot ->
+        val modifier = if (jump == index) Modifier.focusRequester(target) else Modifier
+        modifier.onFocusChanged {
+            if (it.isFocused) {
+                spot = name
+                current = index
+            }
+        }.onPreviewKeyEvent { event ->
             when {
                 event.type != KeyEventType.KeyDown -> false
                 event.key == Key.DirectionRight && index % columns == columns - 1 && index < last -> focus.moveFocus(FocusDirection.Next)
+                event.key == Key.DirectionLeft && index % columns == 0 && starts.isNotEmpty() -> true.also { enter = true }
                 event.key == Key.DirectionLeft && index % columns == 0 && index > 0 -> focus.moveFocus(FocusDirection.Previous)
                 else -> false
             }
@@ -214,18 +234,25 @@ private fun PosterGrid(films: List<MovieCard>, shows: List<ShowCard>, open: (Scr
                 }
             }
         }
-        LazyVerticalGrid(
-            GridCells.Fixed(columns),
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = start, end = Edge, top = 12.dp, bottom = 40.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            itemsIndexed(films, key = { _, film -> "film/${film.id}" }, contentType = { _, _ -> "poster" }) { index, film ->
-                FilmPoster(film, index == 0, wrap(index).then(show(film.spot())), open)
+        Row {
+            if (starts.isNotEmpty()) {
+                Spacer(Modifier.width(Edge))
+                Alphabet(starts, current, enter, { enter = false }) { jump = it }
             }
-            itemsIndexed(shows, key = { _, show -> "show/${show.id}" }, contentType = { _, _ -> "poster" }) { index, show ->
-                ShowPoster(show, films.isEmpty() && index == 0, wrap(films.size + index).then(show(show.spot())), open)
+            LazyVerticalGrid(
+                GridCells.Fixed(columns),
+                Modifier.fillMaxSize(),
+                state = grid,
+                contentPadding = PaddingValues(start = if (starts.isEmpty()) start else 8.dp, end = Edge, top = 12.dp, bottom = 40.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                itemsIndexed(films, key = { _, film -> "film/${film.id}" }, contentType = { _, _ -> "poster" }) { index, film ->
+                    FilmPoster(film, index == 0, wrap(index, film.spot()), open)
+                }
+                itemsIndexed(shows, key = { _, show -> "show/${show.id}" }, contentType = { _, _ -> "poster" }) { index, show ->
+                    ShowPoster(show, films.isEmpty() && index == 0, wrap(films.size + index, show.spot()), open)
+                }
             }
         }
     }

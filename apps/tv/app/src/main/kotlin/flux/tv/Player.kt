@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -135,10 +135,10 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
 
     // --- Subtitles: the viewer's languages, when this file has them ---
     val trackFor = { lang: String? -> lang?.let { media.subtitles.firstOrNull { track -> langCode(track.lang) == lang }?.id } }
-    var mainTrack by remember { mutableStateOf(trackFor(user.mainSubtitles)) }
-    var secondTrack by remember { mutableStateOf(trackFor(user.secondSubtitles)) }
-    val mainCues by cuesOf(item.videoId, mainTrack)
-    val secondCues by cuesOf(item.videoId, secondTrack)
+    val main = remember { SubtitleLine(app.session, item.videoId, "main", trackFor(user.mainSubtitles)) }
+    val second = remember { SubtitleLine(app.session, item.videoId, "second", trackFor(user.secondSubtitles)) }
+    val mainCues by cuesOf(item.videoId, main.track)
+    val secondCues by cuesOf(item.videoId, second.track)
 
     // --- The remote ---
     var controls by remember { mutableStateOf(true) }
@@ -218,7 +218,9 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
         )
         if (playback.waiting) Waiting()
 
-        Subtitles({ textAt(mainCues, playback.position) }, { textAt(secondCues, playback.position) }, user.subtitleSize, raised = controls)
+        Box(Modifier.fillMaxSize().padding(end = if (panel == null) 0.dp else 350.dp)) {
+            Subtitles({ main.at(mainCues, playback.position) }, { second.at(secondCues, playback.position) }, user.subtitleSize, raised = controls && panel == null)
+        }
 
         AnimatedVisibility(skip != null && !controls && panel == null, Modifier.align(Alignment.BottomEnd).padding(end = Edge, bottom = 56.dp), fadeIn(), fadeOut()) {
             Row(
@@ -240,49 +242,33 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
             }
         }
 
-        AnimatedVisibility(controls, Modifier.fillMaxSize(), fadeIn(), fadeOut()) {
+        AnimatedVisibility(controls && panel == null, Modifier.fillMaxSize(), fadeIn(), fadeOut()) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Tokens.Black.copy(alpha = 0.6f), 0.2f to Color.Transparent, 0.62f to Color.Transparent, 1f to Tokens.Black.copy(alpha = 0.85f)))) {
-                Column(Modifier.align(Alignment.TopStart).padding(horizontal = Edge, vertical = 30.dp)) {
+                TimeOfDay(Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = Edge))
+                Column(Modifier.align(Alignment.TopStart).fillMaxWidth(0.85f).padding(horizontal = Edge, vertical = 30.dp)) {
                     Label(item.title, style = Type.Heading, lines = 1)
                     item.detail?.let { Label(it, color = Tokens.Soft, lines = 1) }
                 }
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = Edge).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Clock(shown, playback.duration)
                     TimeBar(shown, playback.duration, Modifier.focusRequester(bar), playback::toggle, nudge)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Action(if (playback.playing) "Pause" else "Play", playback::toggle, Modifier.focusRequester(playButton), if (playback.playing) Icons.Pause else Icons.Play)
-                        if (media.subtitles.isNotEmpty()) Action("Subtitles", { panel = Panel.Subtitles }, icon = Icons.Captions, selected = mainTrack != null || secondTrack != null)
+                        if (media.subtitles.isNotEmpty()) Action("Subtitles", { panel = Panel.Subtitles }, icon = Icons.Captions, selected = main.track != null || second.track != null)
                         if (media.audio.size > 1) Action("Audio", { panel = Panel.Audio }, icon = Icons.AudioLines)
                         if (hasNext) Action("Next episode", onNext, icon = Icons.SkipForward)
-                        Spacer(Modifier.weight(1f))
-                        Clock(shown, playback.duration)
                     }
                 }
             }
         }
 
         when (panel) {
-            Panel.Subtitles -> Choices(
-                listOf(
-                    "Main line" to mainTrack,
-                    "Second line" to secondTrack,
-                ).mapIndexed { line, (heading, current) ->
-                    heading to (listOf(Choice("Off", current == null) { if (line == 0) mainTrack = null else secondTrack = null }) +
-                        media.subtitles.map { track ->
-                            Choice(listOfNotNull(langName(track.lang), track.title).joinToString(" · "), current == track.id) {
-                                if (line == 0) mainTrack = track.id else secondTrack = track.id
-                            }
-                        })
-                },
-            )
-            Panel.Audio -> Choices(
-                listOf(
-                    "Audio" to media.audio.mapIndexed { n, track ->
-                        Choice(listOfNotNull(langName(track.lang), track.title, track.codec.uppercase(), track.channels?.let { "$it ch" }).joinToString(" · "), n == playback.audio) {
-                            playback.selectAudio(n)
-                        }
-                    },
-                ),
-            )
+            Panel.Subtitles -> SubtitlePanel(media.subtitles, main, second, Modifier.align(Alignment.CenterEnd))
+            Panel.Audio -> Choices("Audio", media.audio.mapIndexed { n, track ->
+                Choice(facts(langName(track.lang), track.title, track.codec.uppercase(), track.channels?.let { "$it ch" }), n == playback.audio) {
+                    playback.selectAudio(n)
+                }
+            })
             null -> Unit
         }
     }
@@ -341,11 +327,17 @@ private fun TimeBar(position: () -> Double, duration: Double, modifier: Modifier
 
 @Composable
 private fun Clock(position: () -> Double, duration: Double) {
-    Label("${clock(position())}  /  ${clock(duration)}", style = Type.Small, color = Tokens.Soft)
+    val at = position()
+    val left = (duration - at).coerceAtLeast(0.0)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Label("${clock(at)}  /  ${clock(duration)}", style = Type.Title)
+        if (duration > 0) Label(facts("${runtime(kotlin.math.ceil(left / 60).toInt().coerceAtLeast(1))} left",
+            endsAt(System.currentTimeMillis(), null, Progress(at, duration))), style = Type.Small, color = Tokens.Soft)
+    }
 }
 
 @Composable
-private fun Subtitles(mainAt: () -> String, secondAt: () -> String, size: String, raised: Boolean) {
+internal fun Subtitles(mainAt: () -> String, secondAt: () -> String, size: String, raised: Boolean) {
     // Read here, and only passed on when the words change: the clock ticks far more often than the lines.
     val main by remember(mainAt) { derivedStateOf(mainAt) }
     val second by remember(secondAt) { derivedStateOf(secondAt) }
@@ -357,7 +349,7 @@ private fun Subtitles(mainAt: () -> String, secondAt: () -> String, size: String
     }
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.84f).padding(bottom = if (raised) 132.dp else 40.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.84f).padding(bottom = if (raised) 160.dp else 40.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -377,25 +369,26 @@ private fun Outlined(text: String, style: TextStyle, color: Color) {
     }
 }
 
-private class Choice(val text: String, val selected: Boolean, val choose: () -> Unit)
+internal class Choice(val text: String, val selected: Boolean, val choose: () -> Unit)
 
 /** A list that slides over the right of the picture; Back closes it. */
 @Composable
-private fun Choices(groups: List<Pair<String, List<Choice>>>) {
+internal fun Choices(heading: String, choices: List<Choice>) {
+    val initial = remember { choices.indexOfFirst { it.selected }.coerceAtLeast(0) }
+    val target = remember { FocusRequester() }
+    LaunchedEffect(Unit) { target.tryFocus() }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier.align(Alignment.CenterEnd).width(340.dp).fillMaxHeight().background(Tokens.Panel.copy(alpha = 0.96f)),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 30.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            groups.forEachIndexed { g, (heading, choices) ->
-                item("heading/$g") { Label(heading, Modifier.padding(top = if (g == 0) 0.dp else 16.dp, bottom = 4.dp), style = Type.Heading) }
-                items(choices.size, key = { "$g/$it" }) { n ->
+        Column(Modifier.align(Alignment.CenterEnd).width(350.dp).fillMaxHeight().background(Tokens.Panel).padding(horizontal = 20.dp)) {
+            Label(heading, Modifier.padding(top = 24.dp), style = Type.Heading)
+            LazyColumn(
+                state = rememberLazyListState(initial),
+                contentPadding = PaddingValues(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(choices.size) { n ->
                     val choice = choices[n]
-                    val requester = remember { FocusRequester() }
-                    // The remote starts on what is in use in the first list.
-                    if (g == 0 && choice.selected) LaunchedEffect(Unit) { requester.tryFocus() }
-                    Action(choice.text, choice.choose, Modifier.fillMaxWidth().focusRequester(requester), if (choice.selected) Icons.Check else null, choice.selected)
+                    val modifier = if (n == initial) Modifier.focusRequester(target) else Modifier
+                    Action(choice.text, choice.choose, modifier.fillMaxWidth(), if (choice.selected) Icons.Check else null, choice.selected)
                 }
             }
         }

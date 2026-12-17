@@ -76,7 +76,7 @@ private fun address(typed: String): String? {
 
 /** First run: which server this television belongs to. */
 @Composable
-fun ServerScreen(session: Session, onDone: () -> Unit) {
+fun ServerScreen(session: Session, onDone: (Session) -> Unit) {
     val typed = rememberTextFieldState(session.server ?: "http://")
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -89,16 +89,13 @@ fun ServerScreen(session: Session, onDone: () -> Unit) {
         } else if (!busy) {
             busy = true
             scope.launch {
-                val previous = session.server
-                session.server = candidate
+                val probe = session.guest(candidate)
                 try {
-                    session.json("/auth/state")
-                    onDone()
+                    probe.json("/auth/state")
+                    onDone(if (candidate == session.server) session else probe.accounts().firstOrNull() ?: probe)
                 } catch (e: IOException) {
-                    session.server = previous
                     problem = "No Flux server answered there. ${e.message.orEmpty()}"
                 } catch (e: org.json.JSONException) {
-                    session.server = previous
                     problem = "Something answered there, but it is not Flux."
                 }
                 busy = false
@@ -140,7 +137,7 @@ fun ServerScreen(session: Session, onDone: () -> Unit) {
  * code, and someone already signed in types it in Settings on another device.
  */
 @Composable
-fun CodeScreen(session: Session, onSignedIn: () -> Unit, onChangeServer: () -> Unit) {
+fun CodeScreen(session: Session, onSignedIn: () -> Unit, onChangeServer: () -> Unit, adding: Boolean = false) {
     var code by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
 
@@ -174,7 +171,7 @@ fun CodeScreen(session: Session, onSignedIn: () -> Unit, onChangeServer: () -> U
             )
             Label(session.server.orEmpty(), color = Tokens.Muted, style = Type.Small)
             problem?.let { Label(it, color = Tokens.Danger) }
-            Action("Use another server", onChangeServer, Modifier.focusKey("server", first = true))
+            Action(if (adding) "Back to settings" else "Use another server", onChangeServer, Modifier.focusKey("server", first = true))
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             val shown = code
