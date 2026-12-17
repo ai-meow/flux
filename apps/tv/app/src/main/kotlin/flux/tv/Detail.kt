@@ -72,7 +72,7 @@ private fun Credit(name: String, value: String?, lines: Int = 2) {
     if (value.isNullOrBlank()) return
     Column {
         Label(name, style = Type.Small, color = Tokens.Muted)
-        Label(value, style = Type.Title, lines = lines)
+        Label(value, style = Type.Text, lines = lines)
     }
 }
 
@@ -107,7 +107,7 @@ fun FilmPage(id: Long, open: (Screen) -> Unit) {
             Backdrop("movie", id)
             TimeOfDay(Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = Edge))
             Column(
-                Modifier.align(Alignment.BottomStart).padding(start = Edge, bottom = 44.dp).widthIn(max = 560.dp),
+                Modifier.align(Alignment.BottomStart).padding(start = Edge, bottom = 44.dp).fillMaxWidth(0.61f).padding(end = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Heading("movie", id, film.title, film.hasLogo)
@@ -126,6 +126,8 @@ fun FilmPage(id: Long, open: (Screen) -> Unit) {
                         Icons.Play,
                     )
                     if (left != null) Action("Start over", { open(Screen.Play(playable, restart = true)) }, icon = Icons.RotateCcw)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Action(if (film.liked) "Liked" else "Like", { change(film.copy(liked = !film.liked)) { it.like("movie", id, !film.liked) } }, icon = if (film.liked) Icons.HeartFilled else Icons.Heart, selected = film.liked)
                     Action(
                         if (done) "Seen" else "Mark as seen",
@@ -140,17 +142,17 @@ fun FilmPage(id: Long, open: (Screen) -> Unit) {
                 Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = Edge, bottom = 44.dp)
-                    .width(270.dp)
+                    .fillMaxWidth(0.32f)
                     .clip(RoundedCornerShape(Tokens.RadiusCard))
                     .background(Tokens.Bg.copy(alpha = 0.78f))
                     .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 Credit(if (film.directors.size > 1) "Directors" else "Director", film.directors.joinToString(", "))
                 Credit("Cast", film.cast.take(5).joinToString(", "), lines = 4)
                 Credit("Studio", film.studio, lines = 1)
                 Credit("Original title", film.originalTitle?.takeIf { it != film.title }, lines = 1)
-                Credit("File", facts(film.resolution?.let(::resolution), film.sound), lines = 1)
+                Credit("File", facts(film.resolution?.let(::resolution), film.sound))
             }
         }
     }
