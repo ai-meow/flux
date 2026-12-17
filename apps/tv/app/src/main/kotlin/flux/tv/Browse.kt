@@ -56,6 +56,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -389,19 +392,35 @@ private fun Keyboard(layout: String, type: (String) -> Unit, delete: () -> Unit,
         rows.forEachIndexed { index, row ->
             val spare = (ACROSS - row.length).toFloat()
             val last = index == rows.lastIndex
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            KeyRow { start, end ->
                 // A shorter row sits in the middle, as on a keyboard; the last one ends with the key that deletes.
                 if (spare > 0 && !last) Spacer(Modifier.weight(spare / 2))
-                row.forEach { key -> Keycap(Modifier.weight(1f).focusKey("key/$key", first = index == 1 && key == row.first()), key.toString()) { type(key.toString()) } }
-                if (last) Keycap(Modifier.weight(spare).focusKey("key/delete"), icon = Icons.Delete, onClick = delete) else if (spare > 0) Spacer(Modifier.weight(spare / 2))
+                row.forEach { key ->
+                    val edge = (if (key == row.first()) start else Modifier).then(if (key == row.last() && !last) end else Modifier)
+                    Keycap(Modifier.weight(1f).then(edge).focusKey("key/$key", first = index == 1 && key == row.first()), key.toString()) { type(key.toString()) }
+                }
+                if (last) Keycap(Modifier.weight(spare).then(end).focusKey("key/delete"), icon = Icons.Delete, onClick = delete) else if (spare > 0) Spacer(Modifier.weight(spare / 2))
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (listen != null) Keycap(Modifier.weight(2f).focusKey("key/speak"), icon = Icons.Mic, onClick = listen)
-            Keycap(Modifier.weight(5f).focusKey("key/space"), "space") { type(" ") }
-            Keycap(Modifier.weight(3f).focusKey("key/clear"), "clear", onClick = clear)
+        KeyRow { start, end ->
+            if (listen != null) Keycap(Modifier.weight(2f).then(start).focusKey("key/speak"), icon = Icons.Mic, onClick = listen)
+            Keycap(Modifier.weight(5f).then(if (listen == null) start else Modifier).focusKey("key/space"), "space") { type(" ") }
+            Keycap(Modifier.weight(3f).then(end).focusKey("key/clear"), "clear", onClick = clear)
         }
     }
+}
+
+/**
+ * A row of keys. Left on its first key goes round to its last, given `start` and `end`
+ * to mark them; right on the last is left alone, since the answers are that way.
+ */
+@Composable
+private fun KeyRow(keys: @Composable RowScope.(start: Modifier, end: Modifier) -> Unit) {
+    val last = remember { FocusRequester() }
+    val start = Modifier.onPreviewKeyEvent { event ->
+        event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft && last.requestFocus()
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { keys(start, Modifier.focusRequester(last)) }
 }
 
 @Composable
