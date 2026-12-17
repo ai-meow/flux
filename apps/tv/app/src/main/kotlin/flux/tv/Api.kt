@@ -347,8 +347,8 @@ suspend fun Session.home() = read("/home") { text ->
     }
 }
 
-suspend fun Session.movies() = read("/movies", ::movies)
-suspend fun Session.shows() = read("/shows", ::shows)
+suspend fun Session.movies() = read("/movies") { Wall(movies(it), MovieCard::title) }
+suspend fun Session.shows() = read("/shows") { Wall(shows(it), ShowCard::title) }
 suspend fun Session.movie(id: Long) = read("/movies/$id") { movie(JSONObject(it)) }
 suspend fun Session.show(id: Long) = read("/shows/$id") { show(JSONObject(it)) }
 
