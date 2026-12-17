@@ -295,8 +295,8 @@ private fun Library(account: Account) {
             states.SaveableStateProvider(top.key) {
                 when (top) {
                     Screen.Browse -> Browse(account, open)
-                    is Screen.Film -> FilmPage(top.id, open)
-                    is Screen.Series -> SeriesPage(top.id, open)
+                    is Screen.Film -> FilmPage(top.id, open, back)
+                    is Screen.Series -> SeriesPage(top.id, open, back)
                     is Screen.Play -> Player(
                         queue = top.queue,
                         index = top.index,

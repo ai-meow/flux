@@ -67,7 +67,7 @@ fun EpisodeBrowser(show: ShowCard, open: (Screen) -> Unit, change: (ShowCard, su
         returning = picking
     }
 
-    Row(Modifier.fillMaxSize().padding(horizontal = Edge).padding(top = 56.dp), Arrangement.spacedBy(32.dp)) {
+    Row(Modifier.fillMaxSize().padding(horizontal = Edge).padding(top = 84.dp), Arrangement.spacedBy(32.dp)) {
         Column(Modifier.weight(0.43f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Heading("show", show.id, show.title, show.hasLogo)
             Label(facts(show.year?.toString(), show.network, if (show.seasons == 1) "1 season" else "${show.seasons} seasons",

@@ -103,13 +103,14 @@ private fun <T : Any> rememberChange(key: String, reload: suspend (Session) -> T
 }
 
 @Composable
-fun FilmPage(id: Long, open: (Screen) -> Unit) {
+fun FilmPage(id: Long, open: (Screen) -> Unit, back: () -> Unit) {
     val app = LocalApp.current
     Loaded("film/$id", { it.movie(id) }) { film ->
         val change = rememberChange("film/$id") { it.movie(id) }
         Box(Modifier.fillMaxSize()) {
             Backdrop("movie", id)
             TimeOfDay(Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = Edge))
+            Back(back)
             Column(
                 Modifier.align(Alignment.BottomStart).padding(start = Edge, bottom = 44.dp).fillMaxWidth(0.61f).padding(end = 16.dp).arrives(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -175,13 +176,14 @@ fun resolution(raw: String): String? {
 }
 
 @Composable
-fun SeriesPage(id: Long, open: (Screen) -> Unit) {
+fun SeriesPage(id: Long, open: (Screen) -> Unit, back: () -> Unit) {
     Loaded("show/$id", { it.show(id) }) { show ->
         val change = rememberChange("show/$id") { it.show(id) }
         Box(Modifier.fillMaxSize()) {
             Backdrop("show", id, heavy = true)
-            TimeOfDay(Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = Edge))
+            TimeOfDay(Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = Edge))
             EpisodeBrowser(show, open, change)
+            Back(back)
         }
     }
 }
