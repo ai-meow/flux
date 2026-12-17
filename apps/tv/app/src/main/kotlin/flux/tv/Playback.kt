@@ -64,6 +64,10 @@ class Playback(context: Context, private val session: Session, private val video
         private set
     var ended by mutableStateOf(false)
         private set
+
+    /** The first picture of the film is on screen. */
+    var started by mutableStateOf(false)
+        private set
     var failure by mutableStateOf<String?>(null)
         private set
     var aspect by mutableFloatStateOf(16f / 9f)
@@ -78,6 +82,10 @@ class Playback(context: Context, private val session: Session, private val video
         override fun onPlaybackStateChanged(state: Int) {
             waiting = state == Player.STATE_BUFFERING
             if (state == Player.STATE_ENDED) ended = true
+        }
+
+        override fun onRenderedFirstFrame() {
+            started = true
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

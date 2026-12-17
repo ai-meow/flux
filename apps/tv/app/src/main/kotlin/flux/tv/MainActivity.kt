@@ -24,6 +24,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +66,14 @@ class MainActivity : ComponentActivity() {
                 .crossfade(120)
                 .build()
         }
+        Motion.quiet = session.calm
         setContent { App(session) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // A television told to do without animations is obeyed here too.
+        Motion.systemOff = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
 }
 
@@ -152,9 +171,16 @@ private fun Viewer(session: Session, switched: Boolean, switch: (Session) -> Uni
         val other = session.accounts().firstOrNull()
         if (other != null || session.signedIn) switch(other ?: session.guest()) else gate = Gate.Code
     }
+    val scope = rememberCoroutineScope()
+    val glide = remember { Glide(scope) }
 
-    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRoomyScroll()) {
-    Box(Modifier.fillMaxSize().background(Tokens.Bg)) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRoomyScroll(), LocalGlide provides glide) {
+    // Every press passes here first, so the pace of the remote is known before anything moves.
+    val paced = Modifier.onPreviewKeyEvent {
+        Motion.pressed(it.nativeKeyEvent)
+        false
+    }
+    Box(Modifier.fillMaxSize().background(Tokens.Bg).then(paced)) {
         when (val now = gate) {
             Gate.Server -> ServerScreen(session) { if (it === session) gate = Gate.Checking else switch(it) }
 
@@ -195,36 +221,96 @@ private fun Viewer(session: Session, switched: Boolean, switch: (Session) -> Uni
                 CompositionLocalProvider(LocalApp provides app) { Library(account) }
             }
         }
+        GlideRing(glide)
     }
     }
 }
 
-/** The signed-in app: a stack of screens, the remote's Back button pops it. */
+/**
+ * The signed-in app: a stack of screens, the remote's Back button pops it.
+ * A screen opens out of whatever was pressed to reach it and closes back into it.
+ * Only the screen on top is alive; the one giving way is a picture of itself.
+ */
 @Composable
 private fun Library(account: Account) {
     val stack = remember { mutableStateListOf<Screen>(Screen.Browse) }
     val states = rememberSaveableStateHolder()
     val focus = remember { FocusMemory() }
-    val open: (Screen) -> Unit = { stack.add(it) }
-    val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    val glide = LocalGlide.current
+    val scope = rememberCoroutineScope()
+    val turn = remember { Turn(scope) }
+    val origins = remember { mutableMapOf<String, Rect?>() }
+    val pictures = listOf(rememberGraphicsLayer(), rememberGraphicsLayer())
+    var live by remember { mutableIntStateOf(0) }
+    val open: (Screen) -> Unit = {
+        origins[it.key] = glide.shown()
+        turn.start(opening = true, origins[it.key])
+        live = 1 - live
+        stack.add(it)
+    }
+    val back: () -> Unit = {
+        if (stack.size > 1) {
+            turn.start(opening = false, origins.remove(stack.removeAt(stack.lastIndex).key))
+            live = 1 - live
+        }
+    }
     BackHandler(stack.size > 1, back)
 
     val top = stack.last()
-    CompositionLocalProvider(LocalFocusMemory provides focus, LocalScreen provides top.key) {
-        states.SaveableStateProvider(top.key) {
-            when (top) {
-                Screen.Browse -> Browse(account, open)
-                is Screen.Film -> FilmPage(top.id, open)
-                is Screen.Series -> SeriesPage(top.id, open)
-                is Screen.Play -> Player(
-                    queue = top.queue,
-                    index = top.index,
-                    restart = top.restart,
-                    user = account.user,
-                    // The next episode replaces this one, so Back returns to the show.
-                    onNext = { stack[stack.lastIndex] = Screen.Play(top.queue, top.index + 1, restart = true) },
-                    onClose = back,
-                )
+    val changing = Modifier.drawWithContent {
+        val now = pictures[live]
+        val before = pictures[1 - live]
+        now.alpha = 1f
+        now.record { this@drawWithContent.drawContent() }
+        val done = turn.progress.value
+        if (done >= 1f) {
+            drawLayer(now)
+            return@drawWithContent
+        }
+        val whole = Rect(Offset.Zero, size)
+        if (Motion.calm) {
+            drawLayer(now)
+            drawRect(Tokens.Bg, alpha = 1f - done)
+            return@drawWithContent
+        }
+        // With nothing to grow from, a screen grows from just inside the edges.
+        val from = turn.origin ?: Rect(Offset(size.width * 0.06f, size.height * 0.06f), Size(size.width * 0.88f, size.height * 0.88f))
+        val shut = if (turn.opening) 1f - done else done
+        val window = Path().apply {
+            addRoundRect(RoundRect(lerp(whole, from, shut), CornerRadius(Tokens.RadiusCard.toPx() * shut)))
+        }
+        // The screen underneath darkens as the one above covers it.
+        drawLayer(if (turn.opening) before else now)
+        drawRect(Tokens.Bg, alpha = 0.7f * (1f - shut))
+        // What closes fades away over the last of its way home.
+        before.alpha = if (turn.opening) 1f else ((1f - done) / 0.3f).coerceAtMost(1f)
+        clipPath(window) {
+            // A screen is not a solid thing by itself: the app's background goes with it.
+            drawRect(Tokens.Bg, alpha = if (turn.opening) 1f else before.alpha)
+            drawLayer(if (turn.opening) now else before)
+        }
+    }
+    Box(Modifier.fillMaxSize().then(changing)) {
+        CompositionLocalProvider(LocalFocusMemory provides focus, LocalScreen provides top.key) {
+            states.SaveableStateProvider(top.key) {
+                when (top) {
+                    Screen.Browse -> Browse(account, open)
+                    is Screen.Film -> FilmPage(top.id, open)
+                    is Screen.Series -> SeriesPage(top.id, open)
+                    is Screen.Play -> Player(
+                        queue = top.queue,
+                        index = top.index,
+                        restart = top.restart,
+                        user = account.user,
+                        // The next episode replaces this one, so Back returns to the show.
+                        onNext = {
+                            turn.start(opening = true, origin = null)
+                            live = 1 - live
+                            stack[stack.lastIndex] = Screen.Play(top.queue, top.index + 1, restart = true)
+                        },
+                        onClose = back,
+                    )
+                }
             }
         }
     }

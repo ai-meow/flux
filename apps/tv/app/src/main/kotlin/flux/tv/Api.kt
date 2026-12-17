@@ -72,6 +72,13 @@ class Session private constructor(
             stored.edit { putString("keyboard", value) }
         }
 
+    /** No bounce and no travel, for viewers who would rather things simply change. */
+    var calm: Boolean = stored.getBoolean("calm", false)
+        set(value) {
+            field = value
+            stored.edit { putBoolean("calm", value) }
+        }
+
     /** The last signed-in user as the server described them, so the app can open before it has asked again. */
     var remembered: User? = profile?.let(::rememberedUser)
         private set
@@ -143,7 +150,8 @@ data class Progress(val position: Double, val duration: Double) {
 }
 
 /** Something that can be played: a film, or one episode. */
-data class Playable(val videoId: Long, val title: String, val detail: String? = null)
+/** `picture` is shown while the film gets ready, so the screen is never an empty black. */
+data class Playable(val videoId: Long, val title: String, val detail: String? = null, val picture: String? = null)
 
 data class MovieCard(
     val id: Long,
