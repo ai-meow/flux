@@ -125,6 +125,7 @@ object Icons {
     val HeartFilled = icon(HEART, filled = true)
     val Search = icon("M21 21l-4.34-4.34 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0z")
     val Settings = icon("M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z")
+    val ArrowLeft = icon("M12 19l-7-7 7-7 M19 12H5")
     val Mic = icon("M12 19v3 M19 10v2a7 7 0 0 1-14 0v-2 M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z")
     val Delete = icon("M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z M12 9l6 6 M18 9l-6 6")
     val RotateCcw = icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5")
@@ -277,6 +278,10 @@ fun Action(
         trailing?.invoke(ink)
     }
 }
+
+/** The way out of a page, top left, for whoever looks for it on the screen before the remote. */
+@Composable
+fun BoxScope.Back(onClick: () -> Unit) = Action("Back", onClick, Modifier.align(Alignment.TopStart).padding(start = Edge, top = 20.dp).focusKey("back"), Icons.ArrowLeft)
 
 // --- The time ---------------------------------------------------------------------
 
