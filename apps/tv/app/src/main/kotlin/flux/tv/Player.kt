@@ -337,7 +337,7 @@ private fun Clock(position: () -> Double, duration: Double) {
 }
 
 @Composable
-private fun Subtitles(mainAt: () -> String, secondAt: () -> String, size: String, raised: Boolean) {
+internal fun Subtitles(mainAt: () -> String, secondAt: () -> String, size: String, raised: Boolean) {
     // Read here, and only passed on when the words change: the clock ticks far more often than the lines.
     val main by remember(mainAt) { derivedStateOf(mainAt) }
     val second by remember(secondAt) { derivedStateOf(secondAt) }

@@ -1,9 +1,11 @@
 package flux.tv
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -24,20 +26,44 @@ private const val COOKIE = "flux_session"
  * The server this television talks to and the session it holds there. Both
  * survive a restart; the session is the same cookie a browser would keep.
  */
-class Session(context: Context) {
-    internal val stored = context.getSharedPreferences("flux", Context.MODE_PRIVATE)
-
-    var server: String? = stored.getString("server", null)
-        set(value) {
-            field = value
-            stored.edit { putString("server", value) }
+class Session private constructor(
+    internal val stored: SharedPreferences,
+    val server: String?,
+    @Volatile private var token: String?,
+    private var profile: String?,
+) {
+    companion object {
+        fun restore(context: Context): Session {
+            val stored = context.getSharedPreferences("flux", Context.MODE_PRIVATE)
+            return Session(stored, stored.getString("server", null), stored.getString("session", null), stored.getString("user", null))
         }
+    }
 
-    private var token: String? = stored.getString("session", null)
-        set(value) {
-            field = value
-            stored.edit { putString("session", value) }
+    /** Pairing and server probes never borrow a signed-in viewer's cookie. */
+    fun guest(address: String? = server) = Session(stored, address, null, null)
+
+    private val accountsKey get() = "accounts/$server"
+
+    fun accounts(): List<Session> = stored.getStringSet(accountsKey, null).orEmpty().mapNotNull { id ->
+        val key = "$accountsKey/$id"
+        val saved = stored.getString(key, null) ?: return@mapNotNull null
+        Session(stored, server, saved, stored.getString("$key/user", null)).takeIf { it.remembered != null }
+    }.sortedBy { it.remembered?.name }
+
+    /** The original keys still open the last viewer immediately on upgrade. */
+    fun activate() {
+        val id = remembered?.id?.toString()
+        stored.edit {
+            putString("server", server)
+            putString("session", token)
+            putString("user", profile)
+            if (id != null && signedIn) {
+                putStringSet(accountsKey, stored.getStringSet(accountsKey, null).orEmpty() + id)
+                putString("$accountsKey/$id", token)
+                putString("$accountsKey/$id/user", profile)
+            }
         }
+    }
 
     /** The letters of the search keyboard: "azerty", "qwerty", or nothing to follow the television's language. */
     var keyboard: String? = stored.getString("keyboard", null)
@@ -47,7 +73,7 @@ class Session(context: Context) {
         }
 
     /** The last signed-in user as the server described them, so the app can open before it has asked again. */
-    var remembered: User? = stored.getString("user", null)?.let(::rememberedUser)
+    var remembered: User? = profile?.let(::rememberedUser)
         private set
 
     val signedIn get() = token != null
@@ -58,14 +84,16 @@ class Session(context: Context) {
      */
     val http: OkHttpClient by lazy { OkHttpClient.Builder().addInterceptor(::withSession).build() }
 
+    private val base by lazy { server?.toHttpUrlOrNull()?.toString()?.trimEnd('/') }
+
     private fun withSession(chain: Interceptor.Chain): okhttp3.Response {
         val request = chain.request()
-        val ours = server?.let { request.url.toString().startsWith(it) } == true
+        val ours = base?.let { request.url.toString().startsWith("$it/") } == true
         val current = token
         val response = chain.proceed(
             if (ours && current != null) request.newBuilder().header("Cookie", "$COOKIE=$current").build() else request,
         )
-        if (ours) {
+        if (ours && request.url.toString() == "$base/api/auth/connect/claim") {
             response.headers("Set-Cookie")
                 .map { it.substringBefore(';').trim() }
                 .firstOrNull { it.startsWith("$COOKIE=") }
@@ -92,14 +120,19 @@ class Session(context: Context) {
     /** Fetches `path` and reads the answer away from the main thread: a whole library is a lot of JSON. */
     suspend fun <T> read(path: String, parse: (String) -> T): T = text(path).let { withContext(Dispatchers.Default) { parse(it) } }
 
-    fun remember(user: JSONObject?) {
-        remembered = user?.let { rememberedUser(it.toString()) }
-        stored.edit { putString("user", user?.toString()) }
+    fun remember(account: JSONObject) {
+        profile = account.toString()
+        remembered = user(account)
+        activate()
     }
 
     fun forget() {
-        token = null
-        remember(null)
+        val id = remembered?.id?.toString() ?: return
+        stored.edit {
+            putStringSet(accountsKey, stored.getStringSet(accountsKey, null).orEmpty() - id)
+            remove("$accountsKey/$id")
+            remove("$accountsKey/$id/user")
+        }
     }
 }
 
@@ -220,7 +253,7 @@ data class Media(
 
 data class Cue(val start: Double, val end: Double, val text: String)
 
-data class User(val name: String, val mainSubtitles: String?, val secondSubtitles: String?, val subtitleSize: String)
+data class User(val id: Long, val name: String, val mainSubtitles: String?, val secondSubtitles: String?, val subtitleSize: String)
 
 // --- Reading it -----------------------------------------------------------------
 
@@ -309,6 +342,7 @@ private fun watchItem(o: JSONObject) = WatchItem(
 private fun user(user: JSONObject): User {
     val subtitles = user.optJSONObject("prefs")?.optJSONObject("subtitles")
     return User(
+        id = user.getLong("id"),
         name = user.getString("name"),
         mainSubtitles = subtitles?.text("main"),
         secondSubtitles = subtitles?.text("second"),
@@ -323,7 +357,7 @@ private fun rememberedUser(stored: String) = try {
 }
 
 /** Who is signed in, or null. */
-suspend fun Session.user(): User? = json("/auth/state").optJSONObject("user").also(::remember)?.let(::user)
+suspend fun Session.user(): User? = json("/auth/state").optJSONObject("user")?.also(::remember)?.let(::user)
 
 private fun movies(text: String) = JSONArray(text).each(::movie)
 private fun shows(text: String) = JSONArray(text).each(::show)

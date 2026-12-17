@@ -78,7 +78,7 @@ private enum class Tab(val title: String) { Home("Home"), Films("Films"), Shows(
 /** The way in: what to resume and what is new, the whole library by kind, and a search. */
 @Composable
 fun Browse(account: Account, open: (Screen) -> Unit) {
-    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    var tab by rememberSaveable { mutableStateOf(if (account.switched) Tab.Settings else Tab.Home) }
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Edge).padding(top = 24.dp, bottom = 6.dp),

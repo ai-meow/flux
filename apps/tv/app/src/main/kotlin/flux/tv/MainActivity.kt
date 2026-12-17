@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,14 +36,19 @@ import coil3.request.crossfade
 import kotlinx.coroutines.launch
 import java.io.IOException
 
+// Coil outlives the activity. Resolve the viewer when each artwork request starts.
+@Volatile private lateinit var artworkSession: Session
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val session = Session(applicationContext)
+        val session = Session.restore(applicationContext)
+        if (session.signedIn) session.activate()
+        artworkSession = session
         // Artwork is behind the sign-in like everything else, so it is fetched with the session.
         SingletonImageLoader.setSafe { context ->
             ImageLoader.Builder(context)
-                .components { add(OkHttpNetworkFetcherFactory(callFactory = { session.http })) }
+                .components { add(OkHttpNetworkFetcherFactory(callFactory = { okhttp3.Call.Factory { artworkSession.http.newCall(it) } })) }
                 // Posters need no transparency: half the memory, and less to draw on a small chip.
                 .allowRgb565(true)
                 .crossfade(120)
@@ -91,10 +97,45 @@ class AppScope(val session: Session, val signedOut: () -> Unit) {
 val LocalApp = staticCompositionLocalOf<AppScope> { error("no app") }
 
 /** Who is signed in on this television, and what they can do about it. */
-class Account(val user: User, val update: (User) -> Unit, val signOut: () -> Unit, val changeServer: () -> Unit)
+class Account(
+    val user: User,
+    val update: (User) -> Unit,
+    val signOut: () -> Unit,
+    val changeServer: () -> Unit,
+    val switch: (Session) -> Unit,
+    val switched: Boolean,
+)
 
 @Composable
-fun App(session: Session) {
+fun App(initial: Session) {
+    var session by remember { mutableStateOf(initial) }
+    var switched by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val switch: (Session) -> Unit = {
+        switched = session.signedIn && session.server == it.server && it.signedIn
+        it.activate()
+        artworkSession = it
+        session = it
+    }
+    // A new viewer gets their own navigation, focus memory and library cache.
+    key(session) {
+        Viewer(session, switched, switch) {
+            val previous = session
+            previous.forget()
+            switch(previous.accounts().firstOrNull() ?: previous.guest())
+            scope.launch {
+                try {
+                    previous.text("/auth/logout", "POST")
+                } catch (_: IOException) {
+                    // The local session has already been forgotten.
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Viewer(session: Session, switched: Boolean, switch: (Session) -> Unit, signOut: () -> Unit) {
     // Someone who was signed in last time sees their library at once; the server is asked underneath.
     var gate by remember {
         val known = session.remembered.takeIf { session.signedIn }
@@ -106,19 +147,23 @@ fun App(session: Session) {
             },
         )
     }
-    val scope = rememberCoroutineScope()
+    val expired = {
+        session.forget()
+        val other = session.accounts().firstOrNull()
+        if (other != null || session.signedIn) switch(other ?: session.guest()) else gate = Gate.Code
+    }
 
     CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRoomyScroll()) {
     Box(Modifier.fillMaxSize().background(Tokens.Bg)) {
         when (val now = gate) {
-            Gate.Server -> ServerScreen(session) { gate = Gate.Checking }
+            Gate.Server -> ServerScreen(session) { if (it === session) gate = Gate.Checking else switch(it) }
 
             Gate.Checking -> {
                 LaunchedEffect(Unit) {
-                    gate = try {
-                        session.user()?.let(Gate::Open) ?: Gate.Code
+                    try {
+                        session.user()?.let { gate = Gate.Open(it) } ?: expired()
                     } catch (e: IOException) {
-                        Gate.Unreachable(e.message ?: "No answer")
+                        gate = Gate.Unreachable(e.message ?: "No answer")
                     }
                 }
                 Waiting()
@@ -137,27 +182,16 @@ fun App(session: Session) {
             Gate.Code -> CodeScreen(session, onSignedIn = { gate = Gate.Checking }, onChangeServer = { gate = Gate.Server })
 
             is Gate.Open -> {
-                val app = remember { AppScope(session) { gate = Gate.Code } }
+                val app = remember { AppScope(session, expired) }
                 LaunchedEffect(Unit) {
                     try {
                         // Their settings may have changed elsewhere since this television last asked.
-                        gate = session.user()?.let(Gate::Open) ?: Gate.Code
+                        session.user()?.let { gate = Gate.Open(it) } ?: expired()
                     } catch (_: IOException) {
                         // Each screen says so itself when the server does not answer.
                     }
                 }
-                val signOut: () -> Unit = {
-                    scope.launch {
-                        try {
-                            session.text("/auth/logout", "POST")
-                        } catch (_: IOException) {
-                            // Unreachable or already refused: forgetting the session here is enough.
-                        }
-                        session.forget()
-                        gate = Gate.Code
-                    }
-                }
-                val account = Account(now.user, { gate = Gate.Open(it) }, signOut) { gate = Gate.Server }
+                val account = Account(now.user, { gate = Gate.Open(it) }, signOut, { gate = Gate.Server }, switch, switched)
                 CompositionLocalProvider(LocalApp provides app) { Library(account) }
             }
         }
