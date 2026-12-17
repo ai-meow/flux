@@ -12,6 +12,7 @@ use axum::{
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio::sync::Semaphore;
 
 use crate::{
     api::serve_file,
@@ -96,6 +97,9 @@ pub struct RemuxParams {
     t: f64,
     #[serde(default)]
     a: usize,
+    /// Set by a player that can decode this track as it is: the audio is then copied.
+    #[serde(default)]
+    keep: bool,
 }
 
 pub async fn remux(
@@ -103,8 +107,8 @@ pub async fn remux(
     Path(id): Path<i64>,
     Query(p): Query<RemuxParams>,
 ) -> ApiResult<Response> {
-    let (path, _) = located(&state, id).await?;
-    let body = Body::from_stream(media::remux(&path, p.t.max(0.0), p.a)?);
+    let (path, probe) = located(&state, id).await?;
+    let body = Body::from_stream(media::remux(&path, &probe, p.t.max(0.0), p.a, p.keep)?);
     Ok((
         [(header::CONTENT_TYPE, "video/mp4"), (header::CACHE_CONTROL, "no-store")],
         body,
@@ -119,6 +123,55 @@ pub struct StillParams {
 
 /// Stills are ten seconds apart: close enough to find a scene, few enough to keep.
 const STILL_STEP: f64 = 10.0;
+
+/// One file's stills are cut ahead at a time: the server is a small machine.
+static CUTTING: Semaphore = Semaphore::const_new(1);
+
+/// Cuts all the stills of a video that is being watched, once, in the background, so the
+/// time bar has them before it is asked. If another video is being cut, this one waits for
+/// its next progress report.
+fn cut_stills_ahead(state: &State, id: i64) {
+    let dir = state.cfg.data.join("stills");
+    let done = dir.join(format!("{id}.done"));
+    if done.exists() {
+        return;
+    }
+    let Ok(turn) = CUTTING.try_acquire() else {
+        return;
+    };
+    let state = state.clone();
+    tokio::spawn(async move {
+        let _turn = turn;
+        let work = dir.join(format!("{id}.part"));
+        let cut = async {
+            let (path, _) = located(&state, id)
+                .await
+                .map_err(|_| anyhow::anyhow!("video {id} is gone"))?;
+            tokio::fs::create_dir_all(&work).await?;
+            let cut = media::stills(&path, STILL_STEP, &work).await;
+            // Whatever was cut is kept, under the names the time bar asks for.
+            let mut made = tokio::fs::read_dir(&work).await?;
+            while let Some(entry) = made.next_entry().await? {
+                let name = entry.file_name();
+                let slot = name
+                    .to_str()
+                    .and_then(|n| n.strip_suffix(".jpg"))
+                    .and_then(|n| n.parse::<u32>().ok());
+                if let Some(slot) = slot {
+                    let at = f64::from(slot) * STILL_STEP;
+                    tokio::fs::rename(entry.path(), dir.join(format!("{id}-{at:.0}.jpg"))).await?;
+                }
+            }
+            cut
+        };
+        if let Err(e) = cut.await {
+            tracing::warn!("stills of video {id} not cut ahead: {e:#}");
+        }
+        // Marked done either way: a file that fails once would fail on every progress report.
+        tokio::fs::remove_dir_all(&work).await.ok();
+        tokio::fs::write(&done, b"").await.ok();
+    });
+}
 
 /// The picture shown when the pointer is over the time bar. Cut on first ask, then kept.
 pub async fn still(
@@ -189,5 +242,6 @@ pub async fn save_progress(
             )
         })
         .await?;
+    cut_stills_ahead(&state, id);
     Ok(())
 }

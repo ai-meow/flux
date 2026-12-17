@@ -136,20 +136,34 @@ pub fn playback(path: &Path, probe: &Value) -> Playback {
     }
 }
 
-/// Fragmented MP4 from `start` seconds: video copied, one audio track as stereo AAC.
-pub fn remux(path: &Path, start: f64, audio: usize) -> anyhow::Result<RemuxStream> {
-    let mut child = Command::new("ffmpeg")
-        .args(["-v", "error", "-nostdin", "-ss", &format!("{start:.3}"), "-i"])
+/// Audio that fits in MP4 as it is. Whether the player can decode it is the player's call.
+const MP4_AUDIO: [&str; 3] = ["aac", "ac3", "eac3"];
+
+/// Fragmented MP4 from `start` seconds: video copied, one audio track with it.
+/// The audio becomes stereo AAC, which plays everywhere, unless the player asked for the
+/// original (`keep_audio`) and MP4 can hold it: copying costs nothing and starts sooner.
+pub fn remux(path: &Path, probe: &Value, start: f64, audio: usize, keep_audio: bool) -> anyhow::Result<RemuxStream> {
+    let codec = |kind, n| streams(probe, kind).nth(n).and_then(|s| s["codec_name"].as_str());
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-v", "error", "-nostdin", "-ss", &format!("{start:.3}"), "-i"])
         .arg(path)
-        .args(["-map", "0:v:0", "-map", &format!("0:a:{audio}"), "-c:v", "copy"])
-        .args(["-c:a", "aac", "-ac", "2", "-b:a", "192k"])
-        .args([
-            "-movflags",
-            "frag_keyframe+empty_moov+default_base_moof",
-            "-f",
-            "mp4",
-            "pipe:1",
-        ])
+        .args(["-map", "0:v:0", "-map", &format!("0:a:{audio}"), "-c:v", "copy"]);
+    if codec("video", 0) == Some("hevc") {
+        // Apple players only take HEVC under this name.
+        cmd.args(["-tag:v", "hvc1"]);
+    }
+    // The header of a fragmented file is written before any sound, except for AC-3 and
+    // E-AC-3, whose description is only known from their first packets: it waits for them.
+    let header = if keep_audio && codec("audio", audio).is_some_and(|c| MP4_AUDIO.contains(&c)) {
+        cmd.args(["-c:a", "copy"]);
+        "delay_moov"
+    } else {
+        cmd.args(["-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
+        "empty_moov"
+    };
+    let mut child = cmd
+        .args(["-movflags", &format!("frag_keyframe+{header}+default_base_moof")])
+        .args(["-f", "mp4", "pipe:1"])
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
@@ -238,6 +252,28 @@ pub async fn still(path: &Path, at: f64, dest: &Path) -> anyhow::Result<()> {
         .await?;
     anyhow::ensure!(out.status.success(), "ffmpeg: {}", String::from_utf8_lossy(&out.stderr));
     tokio::fs::rename(&partial, dest).await?;
+    Ok(())
+}
+
+/// Every still of a file in one pass, into `dir` as `<n>.jpg` for the ten seconds from `n * step`.
+/// Only keyframes are decoded, on one thread and at the lowest priority: for a two-hour film this
+/// takes about as long as fifty stills cut one by one.
+pub async fn stills(path: &Path, step: f64, dir: &Path) -> anyhow::Result<()> {
+    let out = Command::new("nice")
+        .args(["-n", "19", "ffmpeg", "-v", "error", "-nostdin", "-threads", "1"])
+        .args(["-skip_frame", "nokey", "-i"])
+        .arg(path)
+        // The film itself, not a cover image attached to the file.
+        .args(["-map", "0:V:0", "-filter_threads", "1"])
+        .args(["-vf", &format!("fps=1/{step}:start_time=0:round=down,scale=320:-2")])
+        // Each picture is numbered by its place in time, so a gap stays a gap.
+        .args(["-fps_mode", "passthrough", "-frame_pts", "1"])
+        .args(["-q:v", "6", "-c:v", "mjpeg", "-f", "image2"])
+        .arg(dir.join("%d.jpg"))
+        .kill_on_drop(true)
+        .output()
+        .await?;
+    anyhow::ensure!(out.status.success(), "ffmpeg: {}", String::from_utf8_lossy(&out.stderr));
     Ok(())
 }
 

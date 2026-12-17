@@ -63,6 +63,14 @@ function loadSound(): { volume: number; muted: boolean } {
   }
 }
 
+/** How a browser names, inside MP4, the audio the server can pass through untouched. */
+const MP4_AUDIO: Record<string, string> = { aac: "mp4a.40.2", ac3: "ac-3", eac3: "ec-3" };
+
+function canDecode(codec: string | undefined): boolean {
+  const name = codec && MP4_AUDIO[codec];
+  return !!name && document.createElement("video").canPlayType(`audio/mp4; codecs="${name}"`) !== "";
+}
+
 function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const player = usePlayer();
   const queryClient = useQueryClient();
@@ -85,7 +93,11 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const [sound, setSound] = useState(loadSound);
   const [fullscreen, setFullscreen] = useState(false);
 
-  const src = remux ? `/api/videos/${videoId}/remux?t=${base}&a=${audio}` : `/api/videos/${videoId}/stream`;
+  // Audio this browser can decode is sent as it is; the rest becomes stereo AAC on the way.
+  // A browser can be wrong about what it decodes: after an error the stream is asked again as AAC.
+  const [keepFailed, setKeepFailed] = useState(false);
+  const keep = !keepFailed && canDecode(media.audio[audio]?.codec) ? "&keep=true" : "";
+  const src = remux ? `/api/videos/${videoId}/remux?t=${base}&a=${audio}${keep}` : `/api/videos/${videoId}/stream`;
   const now = useCallback(() => base + (video.current?.currentTime ?? 0), [base]);
 
   const seek = useCallback(
@@ -264,6 +276,11 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
         onTimeUpdate={() => {
           position.current = now();
           setTime(position.current);
+        }}
+        onError={() => {
+          if (!keep) return;
+          setBase(now());
+          setKeepFailed(true);
         }}
         onWaiting={() => setWaiting(true)}
         onPlaying={() => setWaiting(false)}

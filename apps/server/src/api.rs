@@ -5,8 +5,8 @@ use std::path::Path as FsPath;
 use axum::{
     body::Body,
     extract::{Path, Request, State as AxumState},
-    http::{header, HeaderName, HeaderValue},
-    middleware,
+    http::{header, HeaderName, HeaderValue, StatusCode},
+    middleware::{self, Next},
     response::Response,
     routing::{get, patch, post, put},
     Json, Router,
@@ -32,8 +32,23 @@ use crate::{
 };
 
 pub fn router(state: State) -> Router {
-    let index = state.cfg.web_dist.join("index.html");
-    let web = ServeDir::new(&state.cfg.web_dist).fallback(ServeFile::new(index));
+    // The build leaves a .br and a .gz beside each text file, so nothing is compressed per request.
+    let dist = &state.cfg.web_dist;
+    let index = ServeFile::new(dist.join("index.html"))
+        .precompressed_br()
+        .precompressed_gzip();
+    let pages = ServeDir::new(dist)
+        .precompressed_br()
+        .precompressed_gzip()
+        .fallback(index);
+    // Served apart from the pages: a missing asset is a 404, never the app's HTML under a script's name.
+    let assets = ServeDir::new(dist.join("assets"))
+        .precompressed_br()
+        .precompressed_gzip();
+    let web = Router::new()
+        .nest_service("/assets", assets)
+        .fallback_service(pages)
+        .layer(middleware::from_fn(cache_web));
 
     let admin = Router::new()
         .route("/users", get(admin::users).post(admin::create_user))
@@ -92,9 +107,30 @@ pub fn router(state: State) -> Router {
         .with_state(state)
 }
 
-/// Text is compressed; media is not, so seeking by byte range keeps working.
+/// Files under `/assets` carry a hash of their content in their name, so a browser may keep
+/// them for good. Everything else is the app's HTML, checked on each visit so a new build shows up.
+async fn cache_web(req: Request, next: Next) -> Response {
+    let hashed = req.uri().path().starts_with("/assets/");
+    let mut res = next.run(req).await;
+    if res.status().is_success() || res.status() == StatusCode::NOT_MODIFIED {
+        let policy = if hashed {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-cache"
+        };
+        let headers = res.headers_mut();
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(policy));
+        // The same address answers with brotli, gzip or plain bytes, depending on the asker.
+        headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    }
+    res
+}
+
+/// Text is compressed; media is not, so seeking by byte range keeps working,
+/// and neither are fonts, which already are.
 fn compressible() -> impl Predicate {
     DefaultPredicate::new()
+        .and(NotForContentType::new("font/"))
         .and(NotForContentType::new("video/"))
         .and(NotForContentType::new("audio/"))
         .and(NotForContentType::new("application/octet-stream"))
@@ -177,6 +213,17 @@ async fn arriving(AxumState(state): AxumState<State>) -> Json<Vec<Value>> {
 
 // --- Images ---------------------------------------------------------------------
 
+const TMDB_ORIGINAL: &str = "https://image.tmdb.org/t/p/original/";
+
+/// The address of a smaller copy of a picture, where its source has one.
+/// Only TMDB serves other sizes under the same path; elsewhere the address is used as it is.
+fn sized(url: String, size: &str) -> String {
+    match url.strip_prefix(TMDB_ORIGINAL) {
+        Some(file) => format!("https://image.tmdb.org/t/p/{size}/{file}"),
+        None => url,
+    }
+}
+
 /// Artwork, cached on disk the first time it is asked for.
 async fn image(
     AxumState(state): AxumState<State>,
@@ -216,7 +263,7 @@ async fn image(
             .await?
             .flatten()
             .ok_or(AppError::NotFound)?;
-        let url = url.replace("/original/", &format!("/{size}/"));
+        let url = sized(url, size);
         let bytes = state.http.get(url).send().await?.error_for_status()?.bytes().await?;
         let partial = cached.with_extension("part");
         tokio::fs::write(&partial, &bytes).await?;
@@ -233,4 +280,17 @@ async fn image(
     res.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
     Ok(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sized;
+
+    #[test]
+    fn only_tmdb_pictures_are_asked_in_another_size() {
+        let tmdb = "https://image.tmdb.org/t/p/original/abc.jpg".to_owned();
+        assert_eq!(sized(tmdb, "w500"), "https://image.tmdb.org/t/p/w500/abc.jpg");
+        let tvdb = "https://artworks.thetvdb.com/banners/fanart/original/314614-4.jpg".to_owned();
+        assert_eq!(sized(tvdb.clone(), "w1280"), tvdb);
+    }
 }
