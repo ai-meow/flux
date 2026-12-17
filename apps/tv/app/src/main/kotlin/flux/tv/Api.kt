@@ -39,6 +39,13 @@ class Session(context: Context) {
             stored.edit { putString("session", value) }
         }
 
+    /** The letters of the search keyboard: "azerty", "qwerty", or nothing to follow the television's language. */
+    var keyboard: String? = stored.getString("keyboard", null)
+        set(value) {
+            field = value
+            stored.edit { putString("keyboard", value) }
+        }
+
     /** The last signed-in user as the server described them, so the app can open before it has asked again. */
     var remembered: User? = stored.getString("user", null)?.let(::rememberedUser)
         private set

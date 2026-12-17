@@ -6,6 +6,13 @@
     <uses-feature android:name="android.software.leanback" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!-- Search can hand speech to the television's recogniser; asking whether there is one needs this. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
     <!-- A Flux server usually lives on the home network, without a certificate. -->
     <application
         android:allowBackup="false"

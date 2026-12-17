@@ -45,14 +45,17 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.Dp
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -278,17 +281,17 @@ private fun Poster(owner: String, id: Long, title: String, seen: Seen?, liked: B
 
 /**
  * One box for titles, people and genres, with the answers beside it as it is typed.
- * Under the box come names from the library that finish what was typed; the column
- * is kept narrow enough to stay clear of the keyboard, which opens in the middle.
+ * The letters are the app's own, so they never cover the answers; a key listens
+ * instead where the television can, and names from the library finish what was typed.
  */
 @Composable
 private fun Search(open: (Screen) -> Unit) {
     val app = LocalApp.current
-    val typed = rememberTextFieldState()
+    var typed by rememberSaveable { mutableStateOf("") }
     var found by remember { mutableStateOf<Pair<List<MovieCard>, List<ShowCard>>?>(null) }
     var names by remember { mutableStateOf(emptyList<String>()) }
     var problem by remember { mutableStateOf<String?>(null) }
-    val asked = typed.text.toString().trim()
+    val asked = typed.trim()
     LaunchedEffect(asked) {
         if (asked.length < 2) {
             found = null
@@ -296,7 +299,7 @@ private fun Search(open: (Screen) -> Unit) {
             return@LaunchedEffect
         }
         // Wait for a pause in the typing: every letter on a remote takes a moment.
-        delay(350)
+        delay(250)
         try {
             names = app.session.suggest(asked).filterNot { it.equals(asked, ignoreCase = true) }
             found = app.session.search(asked)
@@ -306,40 +309,116 @@ private fun Search(open: (Screen) -> Unit) {
         }
     }
 
-    Row(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = Edge, top = 12.dp).width(222.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val interaction = remember { MutableInteractionSource() }
-            val focused by interaction.collectIsFocusedAsState()
+    // Speaking is handed to the television's own recogniser, when it has one.
+    val context = LocalContext.current
+    val speech = remember { Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM) }
+    val listens = remember { speech.resolveActivity(context.packageManager) != null }
+    val heard = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { typed = it.lowercase() }
+    }
+    val listen = {
+        try {
+            heard.launch(speech)
+        } catch (_: ActivityNotFoundException) {
+            problem = "This television cannot listen"
+        }
+    }
+
+    // A real keyboard, or a phone standing in for the remote, types straight in.
+    val hardware = Modifier.onPreviewKeyEvent { event ->
+        val letter = event.nativeKeyEvent.unicodeChar.toChar()
+        when {
+            event.type != KeyEventType.KeyDown -> false
+            event.key == Key.Backspace -> true.also { typed = typed.dropLast(1) }
+            letter.isLetterOrDigit() || (letter == ' ' && typed.isNotEmpty()) -> true.also { typed += letter.lowercase() }
+            else -> false
+        }
+    }
+    Row(Modifier.fillMaxSize().then(hardware)) {
+        Column(Modifier.padding(start = Edge, top = 12.dp).width(KEYBOARD), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val shape = RoundedCornerShape(Tokens.RadiusControl)
-            BasicTextField(
-                state = typed,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Tokens.Panel, shape)
-                    .border(2.dp, if (focused) Tokens.Accent else Tokens.LineStrong, shape)
-                    .padding(horizontal = 14.dp, vertical = 11.dp)
-                    .focusKey("field", first = true),
-                textStyle = Type.Title.copy(color = Tokens.Text),
-                lineLimits = TextFieldLineLimits.SingleLine,
-                cursorBrush = SolidColor(Tokens.Accent),
-                interactionSource = interaction,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-                decorator = { field ->
-                    Box {
-                        if (typed.text.isEmpty()) Label("A title, an actor, a genre", style = Type.Title, color = Tokens.Muted, lines = 1)
-                        field()
-                    }
-                },
+            Row(
+                Modifier.fillMaxWidth().background(Tokens.Panel, shape).border(2.dp, Tokens.LineStrong, shape).padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (typed.isEmpty()) {
+                    Label("A title, an actor, a genre", style = Type.Title, color = Tokens.Muted, lines = 1)
+                } else {
+                    // The end of a long entry is the part being typed.
+                    Label(typed.takeLast(30), style = Type.Title, lines = 1)
+                    Box(Modifier.padding(start = 2.dp).width(2.dp).height(20.dp).background(Tokens.Accent))
+                }
+            }
+            Keyboard(
+                layout = app.session.keyboard ?: if (LocalConfiguration.current.locales[0].language == "fr") "azerty" else "qwerty",
+                type = { typed += it },
+                delete = { typed = typed.dropLast(1) },
+                clear = { typed = "" },
+                listen = listen.takeIf { listens },
             )
             problem?.let { Label(it, style = Type.Small, color = Tokens.Danger, lines = 3) }
-            names.forEach { name -> Action(name, { typed.setTextAndPlaceCursorAtEnd(name) }, Modifier.fillMaxWidth()) }
         }
-        val answer = found
-        when {
-            answer == null -> Unit
-            answer.first.isEmpty() && answer.second.isEmpty() -> Label("Nothing matches “$asked”", Modifier.padding(start = 28.dp, top = 24.dp), color = Tokens.Muted)
-            else -> PosterGrid(answer.first, answer.second, open, columns = 5, start = 28.dp)
+        Column(Modifier.weight(1f)) {
+            if (names.isNotEmpty()) {
+                LazyRow(contentPadding = PaddingValues(start = 28.dp, end = Edge, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(names, key = { it }) { name -> Action(name, { typed = name.lowercase() }) }
+                }
+            }
+            val answer = found
+            when {
+                answer == null -> Unit
+                answer.first.isEmpty() && answer.second.isEmpty() -> Label("Nothing matches “$asked”", Modifier.padding(start = 28.dp, top = 24.dp), color = Tokens.Muted)
+                else -> PosterGrid(answer.first, answer.second, open, columns = 4, start = 28.dp)
+            }
         }
+    }
+}
+
+private val KEYBOARD = 338.dp
+private const val ACROSS = 10
+private val LAYOUTS = mapOf(
+    "azerty" to listOf("1234567890", "azertyuiop", "qsdfghjklm", "wxcvbn"),
+    "qwerty" to listOf("1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"),
+)
+
+/** Digits and letters laid out as on the keyboards of the viewer's language, to walk with the remote. */
+@Composable
+private fun Keyboard(layout: String, type: (String) -> Unit, delete: () -> Unit, clear: () -> Unit, listen: (() -> Unit)?) {
+    val rows = LAYOUTS.getValue(layout)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        rows.forEachIndexed { index, row ->
+            val spare = (ACROSS - row.length).toFloat()
+            val last = index == rows.lastIndex
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // A shorter row sits in the middle, as on a keyboard; the last one ends with the key that deletes.
+                if (spare > 0 && !last) Spacer(Modifier.weight(spare / 2))
+                row.forEach { key -> Keycap(Modifier.weight(1f).focusKey("key/$key", first = index == 1 && key == row.first()), key.toString()) { type(key.toString()) } }
+                if (last) Keycap(Modifier.weight(spare).focusKey("key/delete"), icon = Icons.Delete, onClick = delete) else if (spare > 0) Spacer(Modifier.weight(spare / 2))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (listen != null) Keycap(Modifier.weight(2f).focusKey("key/speak"), icon = Icons.Mic, onClick = listen)
+            Keycap(Modifier.weight(5f).focusKey("key/space"), "space") { type(" ") }
+            Keycap(Modifier.weight(3f).focusKey("key/clear"), "clear", onClick = clear)
+        }
+    }
+}
+
+@Composable
+private fun Keycap(modifier: Modifier, text: String? = null, icon: ImageVector? = null, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val ink = if (focused) Tokens.Bg else Tokens.Text
+    Box(
+        modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(Tokens.RadiusControl))
+            .background(if (focused) Tokens.Accent else Tokens.Raised)
+            .clickable(interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (icon != null) Icon(icon, ink, 20.dp)
+        if (text != null) Label(text, style = if (text.length == 1) Type.Title else Type.Small, color = ink, lines = 1)
     }
 }
 
