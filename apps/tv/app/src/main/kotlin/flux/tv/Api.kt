@@ -25,7 +25,7 @@ private const val COOKIE = "flux_session"
  * survive a restart; the session is the same cookie a browser would keep.
  */
 class Session(context: Context) {
-    private val stored = context.getSharedPreferences("flux", Context.MODE_PRIVATE)
+    internal val stored = context.getSharedPreferences("flux", Context.MODE_PRIVATE)
 
     var server: String? = stored.getString("server", null)
         set(value) {
