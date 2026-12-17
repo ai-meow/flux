@@ -1,5 +1,7 @@
 package flux.tv
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -10,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -25,6 +28,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -32,6 +36,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -62,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // --- Type -----------------------------------------------------------------------
 
@@ -129,6 +135,13 @@ fun Icon(icon: ImageVector, tint: Color = Tokens.Text, size: Dp = 22.dp) {
     Image(rememberVectorPainter(icon), null, Modifier.size(size), colorFilter = ColorFilter.tint(tint))
 }
 
+/** An icon whose colour is only looked up when it is drawn, so it can change without anything being laid out again. */
+@Composable
+fun Icon(icon: ImageVector, size: Dp, tint: () -> Color) {
+    val painter = rememberVectorPainter(icon)
+    Box(Modifier.size(size).drawBehind { with(painter) { draw(this@drawBehind.size, colorFilter = ColorFilter.tint(tint())) } })
+}
+
 // --- Focus ----------------------------------------------------------------------
 
 /**
@@ -168,11 +181,9 @@ fun Modifier.focusKey(item: String, first: Boolean = false): Modifier {
 }
 
 /**
- * Anything the remote can land on and press. Focus lifts it slightly and draws
- * the accent ring around it; `content` is told so it can answer too.
+ * Anything the remote can land on and press. Focus lifts it with a small bounce
+ * and brings the ring to it, a press pushes it in; `content` is told so it can answer too.
  */
-private val RING = 3.dp
-
 @Composable
 fun Pressable(
     onClick: () -> Unit,
@@ -183,15 +194,16 @@ fun Pressable(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) lift else 1f, tween(160), label = "lift")
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) lift - 0.04f else if (focused) lift else 1f, if (pressed) Motion.ease(60) else Motion.bounce(), label = "lift")
     Box(
         modifier
+            .ringed(radius, lift)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             // The picture's corners are rounded less than the ring's, by the ring's width, so the two curves stay parallel.
-            .border(RING, if (focused) Tokens.Accent else Color.Transparent, RoundedCornerShape(radius))
             .padding(RING)
             .clip(RoundedCornerShape(radius - RING))
             .clickable(interaction, indication = null, onClick = onClick),
@@ -199,7 +211,10 @@ fun Pressable(
     )
 }
 
-/** A button: quiet at rest, the accent colour under the remote. */
+/**
+ * A button: quiet at rest, the accent colour under the remote. Being chosen
+ * makes its icon jump and sends a ripple through it.
+ */
 @Composable
 fun Action(
     text: String,
@@ -211,20 +226,54 @@ fun Action(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(Tokens.RadiusControl)
     val ink = if (focused) Tokens.Bg else Tokens.Text
+    // The words change colour along with what is under them, so they can be read all the way through.
+    val fill by animateColorAsState(if (focused) Tokens.Accent else Tokens.Raised, Motion.ease(if (focused) 90 else 160), label = "fill")
+    val inked by animateColorAsState(ink, Motion.ease(if (focused) 90 else 160), label = "ink")
+    val dip by animateFloatAsState(if (pressed) 0.94f else 1f, if (pressed) Motion.ease(60) else Motion.pop(), label = "press")
+    val beat = remember { Animatable(1f) }
+    val ripple = remember { Animatable(1f) }
+    var was by remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        if (selected && !was && icon != null && !Motion.calm) {
+            launch {
+                ripple.snapTo(0f)
+                ripple.animateTo(1f, tween(450, easing = Motion.Out))
+            }
+            beat.snapTo(0.55f)
+            beat.animateTo(1f, Motion.pop())
+        }
+        was = selected
+    }
     Row(
         modifier
+            .ringed(Tokens.RadiusControl, filled = true)
+            .graphicsLayer {
+                scaleX = dip
+                scaleY = dip
+            }
             .clip(shape)
-            .background(if (focused) Tokens.Accent else Tokens.Raised)
+            .drawBehind {
+                drawRect(fill)
+                if (ripple.value < 1f) drawCircle(ink, size.width * ripple.value, Offset(28.dp.toPx(), size.height / 2), 0.22f * (1f - ripple.value))
+            }
             .border(1.dp, if (selected && !focused) Tokens.Accent else Color.Transparent, shape)
             .clickable(interaction, indication = null, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, ink, 20.dp)
-        Label(text, style = Type.Title, color = ink, lines = 1)
+        if (icon != null) {
+            Box(
+                Modifier.graphicsLayer {
+                    scaleX = beat.value
+                    scaleY = beat.value
+                },
+            ) { Icon(icon, 20.dp) { inked } }
+        }
+        BasicText(text, style = Type.Title, color = { inked }, overflow = TextOverflow.Ellipsis, maxLines = 1)
         trailing?.invoke(ink)
     }
 }
@@ -269,27 +318,35 @@ fun TimeOfDay(modifier: Modifier = Modifier) {
 @Composable
 fun Ring(seen: Seen, size: Dp = 30.dp, onPicture: Boolean = true, ink: Color = Tokens.Text) {
     val count = seen.left?.takeIf { onPicture && !seen.done && it in 1..99 }?.toString()
+    // The arc sweeps to where the viewer now stands; being done pops the disc in and draws its tick.
+    val fraction by animateFloatAsState(seen.fraction, Motion.ease(320), label = "seen")
+    val full by animateFloatAsState(if (seen.done) 1f else 0f, Motion.pop(), label = "done")
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val stroke = this.size.width * 0.12f
             val inset = Offset(stroke * 0.9f, stroke * 0.9f)
             val arc = Size(this.size.width - inset.x * 2, this.size.height - inset.y * 2)
-            if (seen.done) {
-                drawCircle(Tokens.Accent)
-                val w = this.size.width
-                val tick = Path().apply {
-                    moveTo(w * 0.30f, w * 0.52f)
-                    lineTo(w * 0.44f, w * 0.66f)
-                    lineTo(w * 0.71f, w * 0.36f)
-                }
-                drawPath(tick, Tokens.Bg, style = Stroke(stroke * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            } else {
+            if (!seen.done || full < 1f) {
                 if (onPicture) drawCircle(Tokens.Bg.copy(alpha = 0.86f))
                 drawArc(if (onPicture) Tokens.LineStrong else ink.copy(alpha = 0.28f), 0f, 360f, false, inset, arc, style = Stroke(stroke))
                 // Nothing watched draws nothing: a rounded stroke of no length would still leave a dot.
-                if (seen.fraction > 0f) {
-                    drawArc(if (onPicture || ink == Tokens.Text) Tokens.Accent else ink, -90f, 360f * seen.fraction, false, inset, arc, style = Stroke(stroke, cap = StrokeCap.Round))
+                if (fraction > 0f) {
+                    drawArc(if (onPicture || ink == Tokens.Text) Tokens.Accent else ink, -90f, 360f * fraction, false, inset, arc, style = Stroke(stroke, cap = StrokeCap.Round))
                 }
+            }
+            if (full > 0.02f) {
+                val w = this.size.width
+                drawCircle(Tokens.Accent, w / 2 * full.coerceAtMost(1.15f))
+                // The tick is drawn as the disc lands: its short stroke first, then the long one.
+                val drawn = ((full - 0.4f) / 0.6f).coerceIn(0f, 1f)
+                val (a, b, c) = Triple(Offset(w * 0.30f, w * 0.52f), Offset(w * 0.44f, w * 0.66f), Offset(w * 0.71f, w * 0.36f))
+                val tick = Path().apply {
+                    moveTo(a.x, a.y)
+                    val first = (drawn * 2).coerceAtMost(1f)
+                    lineTo(a.x + (b.x - a.x) * first, a.y + (b.y - a.y) * first)
+                    if (drawn > 0.5f) lineTo(b.x + (c.x - b.x) * (drawn * 2 - 1), b.y + (c.y - b.y) * (drawn * 2 - 1))
+                }
+                if (drawn > 0f) drawPath(tick, Tokens.Bg, style = Stroke(stroke * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
         if (count != null) Label(count, style = Type.Small.copy(fontWeight = FontWeight(600)), lines = 1)

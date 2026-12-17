@@ -44,7 +44,8 @@ private fun seasonName(number: Int) = if (number == 0) "Specials" else "Season $
 /** Only the right pane scrolls. Right from any episode opens the season list. */
 @Composable
 fun EpisodeBrowser(show: ShowCard, open: (Screen) -> Unit, change: (ShowCard, suspend (Session) -> Unit) -> Unit) {
-    val queue = remember(show.episodes) { episodeQueue(show) }
+    val picture = LocalApp.current.session.artwork("show", show.id, "backdrop")
+    val queue = remember(show.episodes) { episodeQueue(show, picture) }
     val seasons = remember(show.episodes) { show.episodes.sortedBy { it.number }.groupBy { it.season }.toSortedMap() }
     val next = remember(show.episodes, show.upNext) {
         show.episodes.firstOrNull { it.id == show.upNext } ?: seasons.values.firstOrNull()?.first()

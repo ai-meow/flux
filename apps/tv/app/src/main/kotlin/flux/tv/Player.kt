@@ -3,8 +3,28 @@ package flux.tv
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import coil3.compose.AsyncImage
+import kotlin.math.absoluteValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -84,12 +104,28 @@ fun Player(queue: List<Playable>, index: Int, restart: Boolean, user: User, onNe
     }
     Box(Modifier.fillMaxSize().background(Tokens.Black)) {
         val loaded = media
+        if (loaded == null) Still(item.picture) { 1f }
         when {
             loaded == null -> Waiting()
             loaded.isFailure -> Problem(loaded.exceptionOrNull()?.message ?: "No answer from the server", onClose)
             else -> Stage(item, loaded.getOrThrow(), restart, user, hasNext = index < queue.lastIndex, onNext, onClose)
         }
     }
+}
+
+/** The film's own picture, dimmed, where the film will be: nobody waits in front of a black screen. */
+@Composable
+private fun Still(picture: String?, presence: () -> Float) {
+    if (picture == null) return
+    AsyncImage(
+        picture,
+        null,
+        Modifier.fillMaxSize().graphicsLayer {
+            alpha = presence() * 0.5f
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        },
+        contentScale = ContentScale.Crop,
+    )
 }
 
 @Composable
@@ -216,7 +252,32 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
             factory = { SurfaceView(it).also(playback.player::setVideoSurfaceView) },
             modifier = if (wide) Modifier.fillMaxWidth().aspectRatio(playback.aspect) else Modifier.fillMaxHeight().aspectRatio(playback.aspect, matchHeightConstraintsFirst = true),
         )
+        // The picture gives way to the film's first frame.
+        val held by animateFloatAsState(if (playback.started) 0f else 1f, Motion.ease(400), label = "held")
+        if (held > 0f) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = held }.background(Tokens.Black))
+            Still(item.picture) { held }
+        }
         if (playback.waiting) Waiting()
+
+        // Pausing and playing flash their sign in the middle of the picture.
+        val flash = remember { Animatable(1f) }
+        val flashed = remember { booleanArrayOf(false) }
+        LaunchedEffect(playback.playing) {
+            if (flashed[0] && !Motion.calm) {
+                flash.snapTo(0f)
+                flash.animateTo(1f, tween(450, easing = Motion.Out))
+            }
+            flashed[0] = true
+        }
+        Box(
+            Modifier.size(84.dp).graphicsLayer {
+                alpha = (1f - flash.value) * 0.9f
+                scaleX = 0.8f + 0.5f * flash.value
+                scaleY = scaleX
+            }.clip(CircleShape).background(Tokens.Black.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(if (playback.playing) Icons.Play else Icons.Pause, size = 36.dp) }
 
         Box(Modifier.fillMaxSize().padding(end = if (panel == null) 0.dp else 350.dp)) {
             Subtitles({ main.at(mainCues, playback.position) }, { second.at(secondCues, playback.position) }, user.subtitleSize, raised = controls && panel == null)
@@ -242,16 +303,19 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
             }
         }
 
-        AnimatedVisibility(controls && panel == null, Modifier.fillMaxSize(), fadeIn(), fadeOut()) {
+        // The names come down from the top and the controls up from the bottom, with a small bounce; they leave plainly.
+        val comes = { down: Boolean -> if (Motion.calm) EnterTransition.None else slideInVertically(spring(0.6f, 420f)) { if (down) -it / 2 else it / 2 } }
+        val goes = { up: Boolean -> if (Motion.calm) ExitTransition.None else slideOutVertically(tween(240, easing = Motion.In)) { if (up) -it / 2 else it / 2 } }
+        AnimatedVisibility(controls && panel == null, Modifier.fillMaxSize(), fadeIn(tween(120)), fadeOut(tween(240))) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Tokens.Black.copy(alpha = 0.6f), 0.2f to Color.Transparent, 0.62f to Color.Transparent, 1f to Tokens.Black.copy(alpha = 0.85f)))) {
                 TimeOfDay(Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = Edge))
-                Column(Modifier.align(Alignment.TopStart).fillMaxWidth(0.85f).padding(horizontal = Edge, vertical = 30.dp)) {
+                Column(Modifier.align(Alignment.TopStart).animateEnterExit(comes(true), goes(true)).fillMaxWidth(0.85f).padding(horizontal = Edge, vertical = 30.dp)) {
                     Label(item.title, style = Type.Heading, lines = 1)
                     item.detail?.let { Label(it, color = Tokens.Soft, lines = 1) }
                 }
-                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = Edge).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.align(Alignment.BottomStart).animateEnterExit(comes(false), goes(false)).fillMaxWidth().padding(horizontal = Edge).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Clock(shown, playback.duration)
-                    TimeBar(shown, playback.duration, Modifier.focusRequester(bar), playback::toggle, nudge)
+                    TimeBar(shown, playback.duration, { scrub?.let { it - playback.position } }, Modifier.focusRequester(bar), playback::toggle, nudge)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Action(if (playback.playing) "Pause" else "Play", playback::toggle, Modifier.focusRequester(playButton), if (playback.playing) Icons.Pause else Icons.Play)
                         if (media.subtitles.isNotEmpty()) Action("Subtitles", { panel = Panel.Subtitles }, icon = Icons.Captions, selected = main.track != null || second.track != null)
@@ -262,14 +326,26 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
             }
         }
 
-        when (panel) {
-            Panel.Subtitles -> SubtitlePanel(media.subtitles, main, second, Modifier.align(Alignment.CenterEnd))
-            Panel.Audio -> Choices("Audio", media.audio.mapIndexed { n, track ->
-                Choice(facts(langName(track.lang), track.title, track.codec.uppercase(), track.channels?.let { "$it ch" }), n == playback.audio) {
-                    playback.selectAudio(n)
+        // A list comes in from the right; it is kept while it leaves, so it does not empty on its way out.
+        val open = remember { arrayOf(Panel.Subtitles) }
+        panel?.let { open[0] = it }
+        val aside = with(LocalDensity.current) { 56.dp.roundToPx() }
+        AnimatedVisibility(
+            panel != null,
+            Modifier.fillMaxSize(),
+            fadeIn(tween(120)) + if (Motion.calm) EnterTransition.None else slideInHorizontally(spring(0.7f, 400f)) { aside },
+            fadeOut(tween(160)) + if (Motion.calm) ExitTransition.None else slideOutHorizontally(tween(160, easing = Motion.In)) { aside },
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                when (open[0]) {
+                    Panel.Subtitles -> SubtitlePanel(media.subtitles, main, second, Modifier.align(Alignment.CenterEnd))
+                    Panel.Audio -> Choices("Audio", media.audio.mapIndexed { n, track ->
+                        Choice(facts(langName(track.lang), track.title, track.codec.uppercase(), track.channels?.let { "$it ch" }), n == playback.audio) {
+                            playback.selectAudio(n)
+                        }
+                    })
                 }
-            })
-            null -> Unit
+            }
         }
     }
 }
@@ -290,7 +366,7 @@ private fun cuesOf(videoId: Long, track: String?) = LocalApp.current.let { app -
 
 /** Where the film is. With the focus on it, left and right move through the film. */
 @Composable
-private fun TimeBar(position: () -> Double, duration: Double, modifier: Modifier, onPress: () -> Unit, nudge: (Double) -> Unit) {
+private fun TimeBar(position: () -> Double, duration: Double, jump: () -> Double?, modifier: Modifier, onPress: () -> Unit, nudge: (Double) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val fraction = if (duration > 0) (position() / duration).toFloat().coerceIn(0f, 1f) else 0f
@@ -311,16 +387,39 @@ private fun TimeBar(position: () -> Double, duration: Double, modifier: Modifier
             .clickable(interaction, indication = null, onClick = onPress),
         contentAlignment = Alignment.CenterStart,
     ) {
-        val thick = if (focused) 8.dp else 4.dp
-        Box(Modifier.fillMaxWidth().height(thick).clip(CircleShape).background(Tokens.Text.copy(alpha = 0.28f))) {
+        // The bar thickens and its thumb pops out when the remote lands on it.
+        val thick by animateDpAsState(if (focused) 8.dp else 4.dp, Motion.pop(), label = "bar")
+        val thumb by animateFloatAsState(if (focused) 1f else 0f, Motion.pop(), label = "thumb")
+        Box(Modifier.fillMaxWidth().height(thick.coerceAtLeast(2.dp)).clip(CircleShape).background(Tokens.Text.copy(alpha = 0.28f))) {
             Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(if (focused) Tokens.Accent else Tokens.Text))
         }
-        if (focused) {
-            Row(Modifier.fillMaxWidth()) {
-                if (fraction > 0f) Spacer(Modifier.weight(fraction))
-                Box(Modifier.size(18.dp).clip(CircleShape).background(Tokens.Accent))
-                if (fraction < 1f) Spacer(Modifier.weight(1f - fraction))
+        Row(Modifier.fillMaxWidth()) {
+            if (fraction > 0f) Spacer(Modifier.weight(fraction))
+            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = thumb.coerceAtLeast(0f)
+                        scaleY = scaleX
+                    }.clip(CircleShape).background(Tokens.Accent),
+                )
+                // How far the presses have added up to, above the thumb until the film gets there.
+                val by = jump()?.takeIf { it.absoluteValue >= 1 }
+                if (by != null) {
+                    val pop = remember { Animatable(if (Motion.calm) 1f else 0.6f) }
+                    LaunchedEffect(Unit) { pop.animateTo(1f, spring(0.4f, 700f)) }
+                    Label(
+                        "${if (by > 0) "+" else "−"}${clock(by.absoluteValue)}",
+                        Modifier.wrapContentSize(unbounded = true).offset(y = (-30).dp).graphicsLayer {
+                            scaleX = pop.value
+                            scaleY = pop.value
+                        }.clip(RoundedCornerShape(8.dp)).background(Tokens.Text).padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = Type.Small,
+                        color = Tokens.Bg,
+                        lines = 1,
+                    )
+                }
             }
+            if (fraction < 1f) Spacer(Modifier.weight(1f - fraction))
         }
     }
 }
@@ -341,6 +440,8 @@ internal fun Subtitles(mainAt: () -> String, secondAt: () -> String, size: Strin
     // Read here, and only passed on when the words change: the clock ticks far more often than the lines.
     val main by remember(mainAt) { derivedStateOf(mainAt) }
     val second by remember(secondAt) { derivedStateOf(secondAt) }
+    // The lines move up out of the controls' way rather than jumping.
+    val lift by animateDpAsState(if (raised) 120.dp else 0.dp, Motion.ease(200), label = "subtitles")
     if (main.isEmpty() && second.isEmpty()) return
     val scale = when (size) {
         "S" -> 0.8f
@@ -349,7 +450,7 @@ internal fun Subtitles(mainAt: () -> String, secondAt: () -> String, size: Strin
     }
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.84f).padding(bottom = if (raised) 160.dp else 40.dp),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth(0.84f).padding(bottom = 40.dp).offset { IntOffset(0, -lift.roundToPx()) },
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

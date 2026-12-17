@@ -1,5 +1,7 @@
 package flux.tv
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,12 +14,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -28,7 +33,18 @@ import java.io.IOException
 @Composable
 private fun Backdrop(owner: String, id: Long, heavy: Boolean = false) {
     val app = LocalApp.current
-    AsyncImage(app.session.artwork(owner, id, "backdrop"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    // The picture comes a little closer than it will stay, and settles back.
+    val near = remember { Animatable(if (Motion.calm) 1f else 1.06f) }
+    LaunchedEffect(Unit) { near.animateTo(1f, tween(900, easing = Motion.Settle)) }
+    AsyncImage(
+        app.session.artwork(owner, id, "backdrop"),
+        null,
+        Modifier.fillMaxSize().graphicsLayer {
+            scaleX = near.value
+            scaleY = near.value
+        },
+        contentScale = ContentScale.Crop,
+    )
     val side = if (heavy) 0.88f else 0.25f
     Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Tokens.Bg.copy(alpha = 0.96f), Tokens.Bg.copy(alpha = 0.8f), Tokens.Bg.copy(alpha = side)))))
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Tokens.Bg.copy(alpha = 0.9f)), startY = 500f)))
@@ -88,20 +104,21 @@ private fun <T : Any> rememberChange(key: String, reload: suspend (Session) -> T
 
 @Composable
 fun FilmPage(id: Long, open: (Screen) -> Unit) {
+    val app = LocalApp.current
     Loaded("film/$id", { it.movie(id) }) { film ->
         val change = rememberChange("film/$id") { it.movie(id) }
         Box(Modifier.fillMaxSize()) {
             Backdrop("movie", id)
             TimeOfDay(Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = Edge))
             Column(
-                Modifier.align(Alignment.BottomStart).padding(start = Edge, bottom = 44.dp).fillMaxWidth(0.61f).padding(end = 16.dp),
+                Modifier.align(Alignment.BottomStart).padding(start = Edge, bottom = 44.dp).fillMaxWidth(0.61f).padding(end = 16.dp).arrives(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Heading("movie", id, film.title, film.hasLogo)
                 Label(facts(film.year?.toString(), runtime(film.runtime), film.certification, film.genres.take(3).joinToString(", ")), style = Type.Small, color = Tokens.Soft)
                 if (film.scores.isNotEmpty()) Label(film.scores.joinToString("  ·  "), style = Type.Small, color = Tokens.Accent)
                 film.overview?.let { Label(it, color = Tokens.Soft, lines = 4) }
-                val playable = listOf(Playable(film.videoId, film.title))
+                val playable = listOf(Playable(film.videoId, film.title, picture = app.session.artwork("movie", id, "backdrop")))
                 val done = film.seen?.done == true
                 val left = film.progress?.takeIf { it.fraction > 0.01f && !done }
                 val now = rememberNow()

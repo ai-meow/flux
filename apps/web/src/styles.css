@@ -7,6 +7,11 @@
   /* Pictures settle slowly under the pointer and let go faster. */
   --settle: 0.6s cubic-bezier(0.16, 1, 0.3, 1);
   --release: 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Things land a little past their place and settle, as they do in the television app: its springs, sampled. */
+  --spring: linear(0, 0.26, 0.67, 0.95, 1.07, 1.08, 1.05, 1.02, 1, 0.99, 0.99, 1);
+  --bounce: 0.44s var(--spring);
+  /* A sharper kick, for a small thing answering a click. */
+  --pop: 0.54s linear(0, 0.42, 1.02, 1.25, 1.17, 1.01, 0.94, 0.95, 0.99, 1.02, 1.01, 1, 1, 1);
   --accent-lit: color-mix(in oklab, var(--accent), var(--text) 35%);
 }
 
@@ -69,6 +74,8 @@ button:active:not(:disabled),
     --quick: 0s;
     --settle: 0s;
     --release: 0s;
+    --bounce: 0s;
+    --pop: 0s;
   }
 }
 
@@ -421,7 +428,9 @@ main > section {
   grid-auto-flow: column;
   grid-auto-columns: clamp(130px, 13vw, 176px);
   gap: 20px;
-  padding-block: 4px 12px;
+  /* Room above for a poster to rise into: a row that scrolls cuts whatever leaves it. */
+  margin-top: -6px;
+  padding-block: 10px 12px;
   overflow-x: auto;
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
@@ -610,9 +619,15 @@ main > section {
   transition: scale var(--release);
 }
 
-:is(.poster, .resume, .episode):is(:hover, :focus-visible) :is(.poster-art, .resume-art, .episode-art) img {
+/* A wide picture comes closer inside its frame; a poster rises as a whole, with a small bounce. */
+:is(.resume, .episode):is(:hover, :focus-visible) :is(.resume-art, .episode-art) img {
   scale: 1.05;
   transition: scale var(--settle);
+}
+
+.poster:is(:hover, :focus-visible) .poster-art {
+  translate: 0 -6px;
+  transition: translate var(--bounce);
 }
 
 :is(.poster, .resume, .episode):is(:hover, :focus-visible) :is(.poster-art, .resume-art, .episode-art)::after {
@@ -624,6 +639,7 @@ main > section {
   aspect-ratio: 2 / 3;
   margin-bottom: 8px;
   border-radius: var(--radius-card);
+  transition: translate var(--release);
 }
 
 .poster strong {
@@ -1247,13 +1263,27 @@ main > .settings {
   inset-inline: 0;
   display: flex;
   padding: clamp(10px, 2.2cqw, 32px);
-  transition: opacity 0.2s;
+  /* The controls come in from their edge with a small bounce, and leave plainly. */
+  transition:
+    opacity 0.12s,
+    translate var(--bounce);
 }
 
 .stage-idle .stage-top,
 .stage-idle .stage-bottom {
   opacity: 0;
   pointer-events: none;
+  transition:
+    opacity 0.24s,
+    translate var(--release);
+}
+
+.stage-idle .stage-top {
+  translate: 0 -10px;
+}
+
+.stage-idle .stage-bottom {
+  translate: 0 10px;
 }
 
 .stage-top {
@@ -1827,5 +1857,59 @@ main > .settings {
     right: 12px;
     bottom: calc(76px + env(safe-area-inset-bottom));
     width: calc(100vw - 24px);
+  }
+}
+
+/* --- From one page to the next -------------------------------------------- */
+
+/* Only for those who have not asked for less movement: otherwise pages change with the browser's plain fade. */
+@media (prefers-reduced-motion: no-preference) {
+  /* The old page goes at once and the new one comes up into place. */
+  ::view-transition-old(root) {
+    animation: 0.09s linear both leave;
+  }
+
+  ::view-transition-new(root) {
+    animation: 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both arrive;
+  }
+
+  /* The poster that was clicked becomes the wide picture of the page it opens. */
+  .hero-detail > img {
+    view-transition-name: hero;
+  }
+
+  ::view-transition-group(hero) {
+    animation-duration: 0.45s;
+    animation-timing-function: var(--spring);
+  }
+
+  ::view-transition-old(hero),
+  ::view-transition-new(hero) {
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+@keyframes leave {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+
+/* Liking, or marking as seen, makes the sign jump. */
+.button-beat svg {
+  animation: beat var(--pop);
+}
+
+@keyframes beat {
+  from {
+    scale: 0.55;
   }
 }

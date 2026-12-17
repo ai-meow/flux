@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, Heart } from "lucide-react";
+import { type MouseEvent, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { imageUrl, type MovieCard, movieQuery, type Show, type ShowCard, showQuery, type WatchItem } from "./api";
 import { episodeLabel, runtime, type Seen, seenOf, seenOfMany, timeLeft } from "./format";
@@ -7,12 +8,25 @@ import { type Playable, usePlayer } from "./player/context";
 
 const detailOf = (parts: (string | number | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
 
+/** The poster that was clicked becomes the wide picture of the page it opens, unless such a picture is already on screen. */
+const carry = (event: MouseEvent<HTMLElement>) => {
+  const art = event.currentTarget.querySelector<HTMLElement>(".poster-art");
+  if (art && !document.querySelector(".hero-detail")) art.style.viewTransitionName = "hero";
+};
+
 export function MoviePoster({ movie }: { movie: MovieCard }) {
   const queryClient = useQueryClient();
   // Fetch the page as soon as the pointer or focus reaches the poster: by the click, it is there.
   const warm = () => void queryClient.prefetchQuery(movieQuery(movie.id));
   return (
-    <Link to={`/movies/${movie.id}`} className="poster" viewTransition onPointerEnter={warm} onFocus={warm}>
+    <Link
+      to={`/movies/${movie.id}`}
+      className="poster"
+      viewTransition
+      onClick={carry}
+      onPointerEnter={warm}
+      onFocus={warm}
+    >
       <span className="poster-art">
         <img src={imageUrl("movie", movie.id, "poster")} alt="" loading="lazy" decoding="async" />
         <Marks seen={seenOf(movie.progress)} liked={movie.liked} />
@@ -27,7 +41,14 @@ export function ShowPoster({ show }: { show: ShowCard }) {
   const queryClient = useQueryClient();
   const warm = () => void queryClient.prefetchQuery(showQuery(show.id));
   return (
-    <Link to={`/shows/${show.id}`} className="poster" viewTransition onPointerEnter={warm} onFocus={warm}>
+    <Link
+      to={`/shows/${show.id}`}
+      className="poster"
+      viewTransition
+      onClick={carry}
+      onPointerEnter={warm}
+      onFocus={warm}
+    >
       <span className="poster-art">
         <img src={imageUrl("show", show.id, "poster")} alt="" loading="lazy" decoding="async" />
         <Marks seen={seenOfMany(show.watched, show.episodes, show.started)} liked={show.liked} />
@@ -105,13 +126,18 @@ export function Toggle({
   send: () => Promise<void>;
 }) {
   const mark = useMark();
+  // The sign only jumps for a click made here, not for what was already so when the page opened.
+  const [touched, setTouched] = useState(false);
   return (
     <button
       type="button"
-      className={`button button-toggle${on ? " button-on" : ""}`}
+      className={`button button-toggle${on ? " button-on" : ""}${on && touched ? " button-beat" : ""}`}
       aria-pressed={on}
       disabled={mark.isPending}
-      onClick={() => mark.mutate(send)}
+      onClick={() => {
+        setTouched(true);
+        mark.mutate(send);
+      }}
     >
       {icon}
       {children}

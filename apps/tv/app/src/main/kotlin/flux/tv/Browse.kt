@@ -1,6 +1,42 @@
 package flux.tv
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateRectAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import kotlinx.coroutines.CoroutineStart
+import kotlin.math.absoluteValue
+import kotlin.math.sign
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -79,9 +115,34 @@ private enum class Tab(val title: String) { Home("Home"), Films("Films"), Shows(
 @Composable
 fun Browse(account: Account, open: (Screen) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(if (account.switched) Tab.Settings else Tab.Home) }
+    val scope = rememberCoroutineScope()
+    // The outline of the tab that is open travels along the row to the next one chosen.
+    val places = remember { mutableStateMapOf<Tab, Rect>() }
+    val placed = remember { booleanArrayOf(false) }
+    val marked by animateRectAsState(places[tab] ?: Rect.Zero, if (placed[0]) Motion.bounce() else snap(), label = "tab")
+    if (tab in places) placed[0] = true
+    // What a tab holds comes in from the side its tab is on.
+    val travel = with(LocalDensity.current) { 40.dp.toPx() }
+    val slide = remember { Animatable(0f) }
+    val choose = { chosen: Tab ->
+        val side = (chosen.ordinal - tab.ordinal).sign
+        tab = chosen
+        if (side != 0 && !Motion.calm) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                slide.snapTo(side * travel)
+                slide.animateTo(0f, spring(0.7f, 380f))
+            }
+        }
+    }
+    // The picture of whatever film or show the remote rests on, far behind everything.
+    var lit by remember { mutableStateOf<String?>(null) }
+    Ambient { lit.takeIf { tab == Tab.Films || tab == Tab.Shows || tab == Tab.Home } }
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = Edge).padding(top = 24.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Edge).padding(top = 24.dp, bottom = 6.dp).drawWithContent {
+                drawContent()
+                if (!marked.isEmpty) drawRoundRect(Tokens.Accent, marked.topLeft, marked.size, CornerRadius(Tokens.RadiusControl.toPx()), Stroke(1.dp.toPx()))
+            },
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -97,19 +158,88 @@ fun Browse(account: Account, open: (Screen) -> Unit) {
                     else -> null
                 }
                 // The way to the settings carries the name of whoever is signed in.
-                Action(if (it == Tab.Settings) account.user.name else it.title, { tab = it }, icon = icon, selected = it == tab)
+                Action(if (it == Tab.Settings) account.user.name else it.title, { choose(it) }, Modifier.onGloballyPositioned { at -> places[it] = at.boundsInParent() }, icon)
             }
+        }
+        val arriving = Modifier.graphicsLayer { translationX = slide.value }.drawWithContent {
+            drawContent()
+            val away = (slide.value.absoluteValue / travel).coerceIn(0f, 1f)
+            if (away > 0f) drawRect(Tokens.Bg, alpha = away * 0.8f)
         }
         // Each tab remembers its own place for the remote.
-        CompositionLocalProvider(LocalScreen provides "${LocalScreen.current}/$tab") {
-            when (tab) {
-                Tab.Home -> Loaded("home", { it.home() }) { HomeRows(it, open) }
-                Tab.Films -> Loaded("movies", { it.movies() }) { wall -> PosterGrid(wall.items, emptyList(), open, starts = wall.starts) }
-                Tab.Shows -> Loaded("shows", { it.shows() }) { wall -> PosterGrid(emptyList(), wall.items, open, starts = wall.starts) }
-                Tab.Search -> Search(open)
-                Tab.Settings -> Settings(account)
+        CompositionLocalProvider(LocalScreen provides "${LocalScreen.current}/$tab", LocalAmbient provides { lit = it }) {
+            Box(Modifier.fillMaxSize().then(arriving)) {
+                when (tab) {
+                    Tab.Home -> Loaded("home", { it.home() }) { HomeRows(it, open) }
+                    Tab.Films -> Loaded("movies", { it.movies() }) { wall -> PosterGrid(wall.items, emptyList(), open, starts = wall.starts) }
+                    Tab.Shows -> Loaded("shows", { it.shows() }) { wall -> PosterGrid(emptyList(), wall.items, open, starts = wall.starts) }
+                    Tab.Search -> Search(open)
+                    Tab.Settings -> Settings(account)
+                }
             }
         }
+    }
+}
+
+/** Tells the screen which wide picture to hang behind itself: the film or show under the remote. */
+private val LocalAmbient = staticCompositionLocalOf<(String?) -> Unit> { {} }
+
+/**
+ * A film's or show's wide picture, faint in the top corner behind a menu. It only
+ * changes once the remote has rested, so walking across a wall fetches nothing.
+ */
+@Composable
+private fun Ambient(wanted: () -> String?) {
+    if (Motion.calm) return
+    val context = LocalPlatformContext.current
+    val scope = rememberCoroutineScope()
+    val want = wanted()
+    var under by remember { mutableStateOf<String?>(null) }
+    var over by remember { mutableStateOf<String?>(null) }
+    val arrived = remember { Animatable(0f) }
+    val presence = remember { Animatable(0f) }
+    LaunchedEffect(want) {
+        if (want == null) {
+            presence.animateTo(0f, tween(200))
+            return@LaunchedEffect
+        }
+        delay(400)
+        if (want != over) {
+            // What was in front goes underneath, and the new picture fades in over it.
+            if (arrived.value > 0.5f) under = over
+            arrived.snapTo(0f)
+            over = want
+        }
+        presence.animateTo(1f, tween(300))
+    }
+    // Half the screen's size is plenty for a picture this dim, and a quarter of the memory.
+    val picture = @Composable { url: String?, modifier: Modifier ->
+        if (url != null) {
+            AsyncImage(
+                ImageRequest.Builder(context).data(url).size(960, 540).build(),
+                null,
+                modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onSuccess = { if (url == over) scope.launch { arrived.animateTo(1f, tween(500, easing = LinearEasing)) } },
+            )
+        }
+    }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            alpha = presence.value
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        },
+    ) {
+        picture(under, Modifier)
+        picture(
+            over,
+            Modifier.graphicsLayer {
+                alpha = arrived.value
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+            },
+        )
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.35f to Tokens.Bg, 0.6f to Tokens.Bg.copy(alpha = 0.9f), 1f to Tokens.Bg.copy(alpha = 0.7f))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.42f to Tokens.Bg)))
     }
 }
 
@@ -119,17 +249,17 @@ private fun HomeRows(home: Home, open: (Screen) -> Unit) {
     val scope = rememberCoroutineScope()
     val resume: (WatchItem) -> Unit = { item ->
         if (item.movie) {
-            open(Screen.Play(listOf(Playable(item.videoId, item.title))))
+            open(Screen.Play(listOf(Playable(item.videoId, item.title, picture = app.session.server + item.image))))
         } else {
             // An episode plays on into the ones after it, so the show's list is needed first.
             scope.launch {
                 val queue = try {
-                    episodeQueue(app.session.show(item.id))
+                    episodeQueue(app.session.show(item.id), app.session.server + item.image)
                 } catch (_: IOException) {
                     null
                 }
                 val index = queue?.indexOfFirst { it.videoId == item.videoId } ?: -1
-                open(if (queue != null && index >= 0) Screen.Play(queue, index) else Screen.Play(listOf(Playable(item.videoId, item.title, item.detail))))
+                open(if (queue != null && index >= 0) Screen.Play(queue, index) else Screen.Play(listOf(Playable(item.videoId, item.title, item.detail, app.session.server + item.image))))
             }
         }
     }
@@ -181,8 +311,17 @@ private fun HomeRows(home: Home, open: (Screen) -> Unit) {
 private fun Shelf(title: String, content: LazyListScope.() -> Unit) {
     Column {
         Label(title, Modifier.padding(horizontal = Edge), style = Type.Heading)
-        // The padding leaves room for the focused card to grow without being cut.
-        LazyRow(contentPadding = PaddingValues(horizontal = Edge, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), content = content)
+        // The card under the remote keeps its place at the margin and the row slides under it.
+        val margin = with(LocalDensity.current) { Edge.toPx() }
+        val pinned = remember(margin) {
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - margin
+            }
+        }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides if (Motion.calm) LocalBringIntoViewSpec.current else pinned) {
+            // The padding leaves room for the focused card to grow without being cut.
+            LazyRow(contentPadding = PaddingValues(horizontal = Edge, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), content = content)
+        }
     }
 }
 
@@ -222,18 +361,7 @@ private fun PosterGrid(films: List<MovieCard>, shows: List<ShowCard>, open: (Scr
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = start, end = Edge).padding(top = 10.dp).height(54.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val named = spot
-            if (named == null) {
-                Label(count(films.size, shows.size), style = Type.Heading, color = Tokens.Muted, lines = 1)
-            } else {
-                Label(named.title, style = Type.Heading, lines = 1)
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (named.scores.isNotEmpty()) Label(named.scores, style = Type.Small, color = Tokens.Accent, lines = 1)
-                    Label(named.facts, style = Type.Small, color = Tokens.Soft, lines = 1)
-                }
-            }
-        }
+        Named({ spot }, count(films.size, shows.size), columns, Modifier.padding(start = start, end = Edge).padding(top = 10.dp).height(54.dp))
         Row {
             if (starts.isNotEmpty()) {
                 Spacer(Modifier.width(Edge))
@@ -248,26 +376,62 @@ private fun PosterGrid(films: List<MovieCard>, shows: List<ShowCard>, open: (Scr
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 itemsIndexed(films, key = { _, film -> "film/${film.id}" }, contentType = { _, _ -> "poster" }) { index, film ->
-                    FilmPoster(film, index == 0, wrap(index, film.spot()), open)
+                    FilmPoster(film, index == 0, wrap(index, film.spot(index)), open)
                 }
                 itemsIndexed(shows, key = { _, show -> "show/${show.id}" }, contentType = { _, _ -> "poster" }) { index, show ->
-                    ShowPoster(show, films.isEmpty() && index == 0, wrap(films.size + index, show.spot()), open)
+                    ShowPoster(show, films.isEmpty() && index == 0, wrap(films.size + index, show.spot(films.size + index)), open)
                 }
             }
         }
     }
 }
 
-/** What the line above a wall of posters says about the one in focus. */
-private data class Spot(val title: String, val scores: String, val facts: String)
+/** What the line above a wall of posters says about the one in focus, and where on the wall that one is. */
+private data class Spot(val at: Int, val title: String, val scores: String, val facts: String)
 
-private fun MovieCard.spot() = Spot(
+/** The name and facts of the poster in focus. They come in from the side the remote moved to. */
+@Composable
+private fun Named(spot: () -> Spot?, nothing: String, columns: Int, modifier: Modifier) {
+    val step = with(LocalDensity.current) { IntOffset(22.dp.roundToPx(), 12.dp.roundToPx()) }
+    AnimatedContent(
+        spot(),
+        modifier,
+        transitionSpec = {
+            val from = initialState
+            val to = targetState
+            val change = if (from == null || to == null || Motion.still) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                val way = IntOffset((to.at % columns - from.at % columns).sign * step.x, (to.at / columns - from.at / columns).sign * step.y)
+                (fadeIn(tween(140)) + slideIn(spring(0.6f, 500f)) { way }) togetherWith fadeOut(tween(80))
+            }
+            change using SizeTransform(clip = false) { _, _ -> snap() }
+        },
+        label = "spot",
+    ) { named ->
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (named == null) {
+                Label(nothing, style = Type.Heading, color = Tokens.Muted, lines = 1)
+            } else {
+                Label(named.title, style = Type.Heading, lines = 1)
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (named.scores.isNotEmpty()) Label(named.scores, style = Type.Small, color = Tokens.Accent, lines = 1)
+                    Label(named.facts, style = Type.Small, color = Tokens.Soft, lines = 1)
+                }
+            }
+        }
+    }
+}
+
+private fun MovieCard.spot(at: Int) = Spot(
+    at,
     title,
     scores.joinToString("  ·  "),
     facts(year?.toString(), runtime(runtime), genres.take(2).joinToString(", "), resolution?.let(::resolution), sound),
 )
 
-private fun ShowCard.spot() = Spot(
+private fun ShowCard.spot(at: Int) = Spot(
+    at,
     title,
     rating?.let { "%.1f".format(Locale.ROOT, it) }.orEmpty(),
     facts(
@@ -300,7 +464,8 @@ private fun Poster(owner: String, id: Long, title: String, seen: Seen?, liked: B
     val app = LocalApp.current
     // The title is only set in type when there is no picture to carry it.
     var bare by remember { mutableStateOf(false) }
-    Pressable(onClick, modifier.focusKey("$row/$owner/$id", first), Tokens.RadiusControl) {
+    val light = LocalAmbient.current
+    Pressable(onClick, modifier.focusKey("$row/$owner/$id", first).onFocusChanged { if (it.isFocused) light(app.session.artwork(owner, id, "backdrop")) }, Tokens.RadiusControl) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(Tokens.Panel)) {
             if (bare) Label(title, Modifier.align(Alignment.Center).padding(10.dp), style = Type.Small.copy(textAlign = TextAlign.Center), color = Tokens.Muted, lines = 4)
             AsyncImage(app.session.artwork(owner, id, "poster"), title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { bare = true })
@@ -458,6 +623,7 @@ private fun Keycap(modifier: Modifier, text: String? = null, icon: ImageVector? 
     Box(
         modifier
             .height(38.dp)
+            .ringed(Tokens.RadiusControl, filled = true)
             .clip(RoundedCornerShape(Tokens.RadiusControl))
             .background(if (focused) Tokens.Accent else Tokens.Raised)
             .clickable(interaction, indication = null, onClick = onClick),
@@ -469,4 +635,4 @@ private fun Keycap(modifier: Modifier, text: String? = null, icon: ImageVector? 
 }
 
 /** Every episode of a show in order, as things to play one after the other. */
-fun episodeQueue(show: ShowCard) = show.episodes.sortedWith(compareBy({ it.season }, { it.number })).map { Playable(it.videoId, show.title, it.label) }
+fun episodeQueue(show: ShowCard, picture: String? = null) = show.episodes.sortedWith(compareBy({ it.season }, { it.number })).map { Playable(it.videoId, show.title, it.label, picture) }

@@ -132,6 +132,21 @@ fun Settings(account: Account) {
                         )
                     }
                 }
+                var calm by remember { mutableStateOf(app.session.calm) }
+                Line("Motion") {
+                    listOf(false to "Full", true to "Reduced").forEach { (quiet, name) ->
+                        Action(
+                            name,
+                            {
+                                calm = quiet
+                                app.session.calm = quiet
+                                Motion.quiet = quiet
+                            },
+                            Modifier.focusKey("calm/$quiet"),
+                            selected = calm == quiet,
+                        )
+                    }
+                }
                 Label("Signed in as ${user.name} on ${app.session.server.orEmpty()} · Flux ${BuildConfig.VERSION_NAME}", color = Tokens.Muted, style = Type.Small)
             }
         }
