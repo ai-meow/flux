@@ -4,7 +4,7 @@ use std::path::Path as FsPath;
 
 use axum::{
     body::Body,
-    extract::{Path, Request, State as AxumState},
+    extract::{Path, Query, Request, State as AxumState},
     http::{header, HeaderName, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::Response,
@@ -60,6 +60,7 @@ pub fn router(state: State) -> Router {
     let private = Router::new()
         .route("/home", get(home::home))
         .route("/arriving", get(arriving))
+        .route("/suggest", get(suggest))
         .route("/movies", get(movies::list))
         .route("/movies/{id}", get(movies::detail))
         .route("/shows", get(shows::list))
@@ -211,6 +212,39 @@ async fn arriving(AxumState(state): AxumState<State>) -> Json<Vec<Value>> {
     Json(items.collect())
 }
 
+/// Names the search box can finish for the viewer: titles, people and collections
+/// the library holds, where a word starts with what was typed.
+async fn suggest(AxumState(state): AxumState<State>, Query(search): Query<Search>) -> ApiResult<Json<Vec<String>>> {
+    let typed = search.q.unwrap_or_default();
+    Ok(Json(state.db.call(move |conn| suggestions(conn, &typed)).await?))
+}
+
+fn suggestions(conn: &rusqlite::Connection, typed: &str) -> rusqlite::Result<Vec<String>> {
+    // The wildcards of LIKE are not something to search for.
+    let typed = typed.trim().replace(['%', '_'], "");
+    if typed.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    // A title that starts this way first, then whoever or whatever has the most films.
+    conn.prepare(
+        "SELECT name FROM (
+             SELECT title AS name, 0 AS kind, 1 AS films FROM movies
+             UNION ALL SELECT title, 0, 1 FROM shows
+             UNION ALL SELECT name, 1, COUNT(*) FROM credits GROUP BY person_id
+             UNION ALL SELECT collection, 2, COUNT(*) FROM movies WHERE collection IS NOT NULL GROUP BY collection
+         )
+         WHERE name LIKE :start OR name LIKE :word
+         GROUP BY name COLLATE NOCASE
+         ORDER BY MIN(kind) = 0 AND name LIKE :start DESC, MAX(films) DESC, MIN(kind), name LIKE :start DESC, name
+         LIMIT 8",
+    )?
+    .query_map(
+        rusqlite::named_params! { ":start": format!("{typed}%"), ":word": format!("% {typed}%") },
+        |row| row.get(0),
+    )?
+    .collect()
+}
+
 // --- Images ---------------------------------------------------------------------
 
 const TMDB_ORIGINAL: &str = "https://image.tmdb.org/t/p/original/";
@@ -284,7 +318,28 @@ async fn image(
 
 #[cfg(test)]
 mod tests {
-    use super::sized;
+    use super::{sized, suggestions};
+
+    #[tokio::test]
+    async fn suggestions_finish_a_title_or_a_name_from_any_word() {
+        let db = crate::db::Db::open(std::path::Path::new(":memory:")).unwrap();
+        db.call(|conn| {
+            conn.execute_batch(
+                "INSERT INTO videos (id, path) VALUES (1, '/1'), (2, '/2');
+                 INSERT INTO movies (id, title, sort_title, video_id, added_at) VALUES
+                     (1, 'Barton Fink', 'barton fink', 1, '2026-01-01'), (2, 'Inside Llewyn Davis', 'inside', 2, '2026-01-01');
+                 INSERT INTO credits (movie_id, kind, ord, person_id, name) VALUES
+                     (1, 'cast', 0, 7, 'John Turturro'), (2, 'cast', 0, 8, 'Finn Bartlett'), (1, 'crew', 0, 8, 'Finn Bartlett');",
+            )?;
+            assert_eq!(suggestions(conn, "bart")?, ["Barton Fink", "Finn Bartlett"]);
+            assert_eq!(suggestions(conn, "turt")?, ["John Turturro"]);
+            assert!(suggestions(conn, "b")?.is_empty());
+            assert!(suggestions(conn, "art")?.is_empty());
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
 
     #[test]
     fn only_tmdb_pictures_are_asked_in_another_size() {

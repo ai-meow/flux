@@ -126,6 +126,11 @@ export function Shelf({ children }: { children: React.ReactNode }) {
 
 export const seasonCount = (n: number) => (n === 1 ? "1 season" : `${n} seasons`);
 
+/** When what a play button starts would be over, said quietly beside its label. */
+export function Ends({ at }: { at: string | null }) {
+  return at ? <span className="button-note">{at}</span> : null;
+}
+
 export function MovieGrid({ movies }: { movies: MovieCard[] }) {
   return (
     <div className="grid">

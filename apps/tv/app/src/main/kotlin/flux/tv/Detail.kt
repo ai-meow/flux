@@ -64,7 +64,7 @@ private fun Heading(owner: String, id: Long, title: String, hasLogo: Boolean) {
     }
 }
 
-private fun facts(vararg parts: String?) = parts.filterNot { it.isNullOrBlank() }.joinToString("  ·  ")
+fun facts(vararg parts: String?) = parts.filterNot { it.isNullOrBlank() }.joinToString("  ·  ")
 
 /** A named line of the credits: "Director", then who. */
 @Composable
@@ -105,6 +105,7 @@ fun FilmPage(id: Long, open: (Screen) -> Unit) {
         val change = rememberChange("film/$id") { it.movie(id) }
         Box(Modifier.fillMaxSize()) {
             Backdrop("movie", id)
+            TimeOfDay(Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = Edge))
             Column(
                 Modifier.align(Alignment.BottomStart).padding(start = Edge, bottom = 44.dp).widthIn(max = 560.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -116,9 +117,10 @@ fun FilmPage(id: Long, open: (Screen) -> Unit) {
                 val playable = listOf(Playable(film.videoId, film.title))
                 val done = film.seen?.done == true
                 val left = film.progress?.takeIf { it.fraction > 0.01f && !done }
+                val now = rememberNow()
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Action(
-                        if (left != null) "Resume at ${clock(left.position)}" else "Play",
+                        facts(if (left != null) "Resume at ${clock(left.position)}" else "Play", endsAt(now, film.runtime, left)),
                         { open(Screen.Play(playable, restart = done)) },
                         Modifier.focusKey("play", first = true),
                         Icons.Play,
@@ -155,7 +157,7 @@ fun FilmPage(id: Long, open: (Screen) -> Unit) {
 }
 
 /** "1920x804" → "1080p": cropped films keep their width, so either side decides, as in the web app. */
-private fun resolution(raw: String): String? {
+fun resolution(raw: String): String? {
     val width = raw.substringBefore('x').toIntOrNull() ?: return null
     val height = raw.substringAfter('x', "").toIntOrNull() ?: 0
     return when {
@@ -184,6 +186,7 @@ fun SeriesPage(id: Long, open: (Screen) -> Unit) {
 
         Box(Modifier.fillMaxSize()) {
             Backdrop("show", id, heavy = true)
+            TimeOfDay(Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = Edge))
             LazyColumn(
                 Modifier.fillMaxSize(),
                 list,
@@ -222,7 +225,8 @@ fun SeriesPage(id: Long, open: (Screen) -> Unit) {
                         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (next != null) {
                                 val resuming = (next.progress?.fraction ?: 0f) > 0.01f && next.seen?.done != true
-                                Action("${if (resuming) "Resume" else "Play"} ${next.code}", { play(next) }, Modifier.focusKey("play", first = true), Icons.Play)
+                                val ends = endsAt(rememberNow(), next.runtime ?: show.runtime, next.progress.takeIf { resuming })
+                                Action(facts("${if (resuming) "Resume" else "Play"} ${next.code}", ends), { play(next) }, Modifier.focusKey("play", first = true), Icons.Play)
                             }
                             Action(if (show.liked) "Liked" else "Like", { change(show.copy(liked = !show.liked)) { it.like("show", id, !show.liked) } }, icon = if (show.liked) Icons.HeartFilled else Icons.Heart, selected = show.liked)
                             Action(

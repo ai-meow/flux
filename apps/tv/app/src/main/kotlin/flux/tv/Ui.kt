@@ -25,6 +25,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -57,6 +59,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.delay
 
 // --- Type -----------------------------------------------------------------------
 
@@ -220,6 +225,36 @@ fun Action(
         Label(text, style = Type.Title, color = ink, lines = 1)
         trailing?.invoke(ink)
     }
+}
+
+// --- The time ---------------------------------------------------------------------
+
+/** Now, turning over with the minute. */
+@Composable
+fun rememberNow(): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000 - System.currentTimeMillis() % 60_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+/** "21:07", written the way the television's language writes it. */
+fun hour(millis: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(millis))
+
+/** When a film or episode would be over if it started now, from what is left of it: "ends 23:12". */
+fun endsAt(now: Long, minutes: Int?, left: Progress? = null): String? {
+    val seconds = left?.let { it.duration - it.position } ?: minutes?.takeIf { it > 0 }?.let { it * 60.0 } ?: return null
+    return "ends ${hour(now + (seconds * 1000).toLong())}"
+}
+
+/** The time of day, for the corner of a menu. */
+@Composable
+fun TimeOfDay(modifier: Modifier = Modifier) {
+    Label(hour(rememberNow()), modifier, style = Type.Title, color = Tokens.Soft, lines = 1)
 }
 
 // --- Seen and liked -------------------------------------------------------------

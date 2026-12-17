@@ -275,6 +275,15 @@ export const moviesQuery = (q: string) =>
     queryFn: () => get<MovieCard[]>(`/movies?q=${encodeURIComponent(q)}`),
   });
 
+/** Names from the library that finish what is typed in the search box. */
+export const suggestQuery = (q: string) =>
+  queryOptions({
+    queryKey: ["suggest", q],
+    queryFn: () => get<string[]>(`/suggest?q=${encodeURIComponent(q)}`),
+    enabled: q.trim().length >= 2,
+    staleTime: 60_000,
+  });
+
 export const movieQuery = (id: number) =>
   queryOptions({ queryKey: ["movie", id], queryFn: () => get<Movie>(`/movies/${id}`) });
 

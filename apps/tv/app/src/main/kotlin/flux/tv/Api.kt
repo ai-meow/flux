@@ -351,6 +351,13 @@ suspend fun Session.search(typed: String): Pair<List<MovieCard>, List<ShowCard>>
     return read("/movies?q=$q", ::movies) to read("/shows?q=$q", ::shows)
 }
 
+/** Names from the library that finish what was typed. An older server has none to offer. */
+suspend fun Session.suggest(typed: String): List<String> = try {
+    read("/suggest?q=${URLEncoder.encode(typed, "UTF-8")}") { text -> JSONArray(text).let { names -> List(names.length(), names::getString) } }
+} catch (_: IOException) {
+    emptyList()
+}
+
 suspend fun Session.like(owner: String, id: Long, liked: Boolean) {
     text("/${owner}s/$id/like", "PUT", JSONObject().put("liked", liked))
 }

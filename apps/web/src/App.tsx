@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
 import { lazy, Suspense, useEffect } from "react";
 import {
@@ -10,6 +11,7 @@ import {
   useNavigationType,
   useSearchParams,
 } from "react-router";
+import { suggestQuery } from "./api";
 import { Home } from "./pages/Home";
 import { MoviePage } from "./pages/MoviePage";
 import { Movies } from "./pages/Movies";
@@ -107,6 +109,7 @@ function SearchBox() {
   const q = searching ? (params.get("q") ?? "") : "";
   const from: string = searching ? (location.state?.from ?? "/") : location.pathname;
   const leave = () => navigate(from, { replace: true });
+  const { data: names = [] } = useQuery(suggestQuery(q));
   return (
     <search className="search">
       <Search aria-hidden="true" />
@@ -114,6 +117,7 @@ function SearchBox() {
         type="search"
         aria-label="Search films, shows, people and themes"
         placeholder="Search films, shows, people"
+        list="search-names"
         value={q}
         onChange={(e) => {
           const next = e.currentTarget.value;
@@ -125,6 +129,11 @@ function SearchBox() {
           if (e.key === "Escape" && searching) leave();
         }}
       />
+      <datalist id="search-names">
+        {names.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
       {searching && (
         <button type="button" aria-label="Clear the search" title="Clear (Esc)" onClick={leave}>
           <X aria-hidden="true" />
