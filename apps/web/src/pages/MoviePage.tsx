@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import { Check, Heart } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { imageUrl, type Movie, mediaQuery, movieQuery, personImageUrl } from "../api";
-import { Back, Title } from "../components";
-import { audio, langName, quality, runtime } from "../format";
+import { imageUrl, type Movie, marks, mediaQuery, movieQuery, personImageUrl } from "../api";
+import { Back, Title, Toggle } from "../components";
+import { audio, langName, quality, runtime, seenOf } from "../format";
 import { usePlayer } from "../player/context";
 
 const CREW_LABELS: Record<string, string> = {
@@ -21,7 +22,8 @@ export function MoviePage() {
   if (error) return <p className="muted">This film is not in the library.</p>;
   if (!movie) return null;
 
-  const resumable = movie.progress && movie.progress.position > 30;
+  const seen = seenOf(movie.progress)?.done ?? false;
+  const resumable = movie.progress && movie.progress.position > 30 && !seen;
   const languages = [...new Set(media?.subtitles.map((t) => langName(t.lang)))];
   const directors = movie.crew.filter((p) => p.role === "Director");
   const crew = Object.entries(Object.groupBy(movie.crew, (p) => p.role ?? ""));
@@ -61,6 +63,16 @@ export function MoviePage() {
                 Trailer
               </a>
             )}
+            <Toggle
+              on={movie.liked}
+              icon={<Heart aria-hidden="true" />}
+              send={() => marks.like("movie", movie.id, !movie.liked)}
+            >
+              {movie.liked ? "Liked" : "Like"}
+            </Toggle>
+            <Toggle on={seen} icon={<Check aria-hidden="true" />} send={() => marks.watchVideo(movie.videoId, !seen)}>
+              {seen ? "Seen" : "Mark as seen"}
+            </Toggle>
           </p>
         </div>
       </section>

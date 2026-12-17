@@ -12,6 +12,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
+import java.util.Locale
 
 /** An answer the server gave on purpose; its message is a sentence meant to be shown. */
 class ApiError(val status: Int, message: String) : IOException(message)
@@ -37,8 +39,17 @@ class Session(context: Context) {
             stored.edit { putString("session", value) }
         }
 
-    /** Shared by the API, the artwork loader and the player, so all three are signed in. */
-    val http: OkHttpClient = OkHttpClient.Builder().addInterceptor(::withSession).build()
+    /** The last signed-in user as the server described them, so the app can open before it has asked again. */
+    var remembered: User? = stored.getString("user", null)?.let(::rememberedUser)
+        private set
+
+    val signedIn get() = token != null
+
+    /**
+     * Shared by the API, the artwork loader and the player, so all three are signed in.
+     * Built on first use, which is never on the main thread.
+     */
+    val http: OkHttpClient by lazy { OkHttpClient.Builder().addInterceptor(::withSession).build() }
 
     private fun withSession(chain: Interceptor.Chain): okhttp3.Response {
         val request = chain.request()
@@ -71,10 +82,17 @@ class Session(context: Context) {
 
     suspend fun json(path: String, method: String = "GET", body: JSONObject? = null) = JSONObject(text(path, method, body))
 
-    suspend fun list(path: String) = JSONArray(text(path))
+    /** Fetches `path` and reads the answer away from the main thread: a whole library is a lot of JSON. */
+    suspend fun <T> read(path: String, parse: (String) -> T): T = text(path).let { withContext(Dispatchers.Default) { parse(it) } }
+
+    fun remember(user: JSONObject?) {
+        remembered = user?.let { rememberedUser(it.toString()) }
+        stored.edit { putString("user", user?.toString()) }
+    }
 
     fun forget() {
         token = null
+        remember(null)
     }
 }
 
@@ -97,9 +115,32 @@ data class MovieCard(
     val imdb: Double?,
     val hasLogo: Boolean,
     val progress: Progress?,
+    val liked: Boolean,
+    val resolution: String?,
+    val sound: String?,
+    val scores: List<String>,
+    // Only on a film's own page.
     val overview: String?,
     val certification: String?,
-)
+    val originalTitle: String?,
+    val studio: String?,
+    val directors: List<String>,
+    val cast: List<String>,
+) {
+    val seen get() = progress?.let { Seen(it.fraction, it.fraction >= SEEN) }?.takeIf { it.fraction > 0.01f }
+}
+
+/** From here on a film or episode counts as seen, as on the server. */
+const val SEEN = 0.95f
+
+/** Where someone stands with a film, an episode, a season or a show. `left` counts episodes. */
+data class Seen(val fraction: Float, val done: Boolean, val left: Int? = null)
+
+fun seenOf(watched: Int, total: Int, started: Boolean) = when {
+    total > 0 && watched >= total -> Seen(1f, true)
+    watched > 0 || started -> Seen(watched.toFloat() / total.coerceAtLeast(1), false, total - watched)
+    else -> null
+}
 
 data class ShowCard(
     val id: Long,
@@ -109,10 +150,21 @@ data class ShowCard(
     val rating: Double?,
     val seasons: Int,
     val hasLogo: Boolean,
+    val network: String?,
+    val ended: Boolean,
+    val episodeCount: Int,
+    val watched: Int,
+    val started: Boolean,
+    val liked: Boolean,
+    // Only on a show's own page.
     val overview: String?,
+    val certification: String?,
+    val runtime: Int?,
     val episodes: List<Episode>,
     val upNext: Long?,
-)
+) {
+    val seen get() = seenOf(watched, episodeCount, started)
+}
 
 data class Episode(
     val id: Long,
@@ -124,6 +176,7 @@ data class Episode(
     val runtime: Int?,
     val progress: Progress?,
 ) {
+    val seen get() = progress?.let { Seen(it.fraction, it.fraction >= SEEN) }?.takeIf { it.fraction > 0.01f }
     val code get() = "S%02d E%02d".format(season, number)
     val label get() = if (title != null) "$code · $title" else code
 }
@@ -139,7 +192,10 @@ data class WatchItem(
     val progress: Progress?,
 )
 
-data class Home(val resume: List<WatchItem>, val movies: List<MovieCard>, val shows: List<ShowCard>)
+/** One row of the home screen, as the server composed it: films or shows, never both. */
+data class Shelf(val id: String, val title: String, val films: List<MovieCard>, val shows: List<ShowCard>)
+
+data class Home(val resume: List<WatchItem>, val rows: List<Shelf>)
 
 data class AudioTrack(val lang: String?, val title: String?, val codec: String, val channels: Int?)
 
@@ -162,6 +218,9 @@ data class User(val name: String, val mainSubtitles: String?, val secondSubtitle
 // --- Reading it -----------------------------------------------------------------
 
 private fun JSONObject.text(key: String) = if (isNull(key)) null else getString(key)
+
+/** Synopses come with blank lines and stray spaces; on a television they are one paragraph. */
+private fun String.clean() = trim().replace(Regex("\\s+"), " ")
 private fun JSONObject.int(key: String) = if (isNull(key)) null else getInt(key)
 private fun JSONObject.number(key: String) = if (isNull(key)) null else getDouble(key)
 private fun JSONObject.strings(key: String) = optJSONArray(key)?.let { a -> List(a.length(), a::getString) }.orEmpty()
@@ -179,8 +238,22 @@ private fun movie(o: JSONObject) = MovieCard(
     imdb = o.optJSONObject("ratings")?.number("imdb"),
     hasLogo = o.optBoolean("hasLogo"),
     progress = o.progress(),
-    overview = o.text("overview"),
+    liked = o.optBoolean("liked"),
+    resolution = o.text("resolution"),
+    sound = o.text("audioCodec")?.let { codec -> listOfNotNull(codec, o.number("audioChannels")?.let { "%.1f".format(Locale.ROOT, it) }).joinToString(" ") },
+    scores = o.optJSONObject("ratings").let { r ->
+        listOfNotNull(
+            r?.number("imdb")?.let { "IMDb %.1f".format(Locale.ROOT, it) },
+            r?.number("rottenTomatoes")?.let { "Rotten Tomatoes %d %%".format(it.toInt()) },
+            r?.number("metacritic")?.let { "Metacritic %d".format(it.toInt()) },
+        )
+    },
+    overview = o.text("overview")?.clean(),
     certification = o.text("certification"),
+    originalTitle = o.text("originalTitle"),
+    studio = o.text("studio"),
+    directors = o.optJSONArray("crew").each { if (it.text("role") == "Director") it.getString("name") else null }.filterNotNull(),
+    cast = o.optJSONArray("cast").each { it.getString("name") },
 )
 
 private fun episode(o: JSONObject) = Episode(
@@ -189,7 +262,7 @@ private fun episode(o: JSONObject) = Episode(
     season = o.getInt("season"),
     number = o.getInt("number"),
     title = o.text("title"),
-    overview = o.text("overview"),
+    overview = o.text("overview")?.clean(),
     runtime = o.int("runtime"),
     progress = o.progress(),
 )
@@ -202,8 +275,16 @@ private fun show(o: JSONObject) = ShowCard(
     rating = o.number("rating"),
     seasons = o.optInt("seasons"),
     hasLogo = o.optBoolean("hasLogo"),
-    overview = o.text("overview"),
+    network = o.text("network"),
+    ended = o.optBoolean("ended"),
     // The list of shows only counts episodes; a show's own page lists them.
+    episodeCount = (o.opt("episodes") as? JSONArray)?.length() ?: o.optInt("episodes"),
+    watched = o.optInt("watched"),
+    started = o.optBoolean("started"),
+    liked = o.optBoolean("liked"),
+    overview = o.text("overview")?.clean(),
+    certification = o.text("certification"),
+    runtime = o.int("runtime"),
     episodes = (o.opt("episodes") as? JSONArray).each(::episode),
     upNext = if (o.isNull("upNext")) null else o.getLong("upNext"),
 )
@@ -218,10 +299,9 @@ private fun watchItem(o: JSONObject) = WatchItem(
     progress = o.progress(),
 )
 
-/** Who is signed in, or null. */
-suspend fun Session.user(): User? = json("/auth/state").optJSONObject("user")?.let { user ->
+private fun user(user: JSONObject): User {
     val subtitles = user.optJSONObject("prefs")?.optJSONObject("subtitles")
-    User(
+    return User(
         name = user.getString("name"),
         mainSubtitles = subtitles?.text("main"),
         secondSubtitles = subtitles?.text("second"),
@@ -229,14 +309,70 @@ suspend fun Session.user(): User? = json("/auth/state").optJSONObject("user")?.l
     )
 }
 
-suspend fun Session.home() = json("/home").let {
-    Home(it.optJSONArray("continue").each(::watchItem), it.optJSONArray("recentMovies").each(::movie), it.optJSONArray("recentShows").each(::show))
+private fun rememberedUser(stored: String) = try {
+    user(JSONObject(stored))
+} catch (_: org.json.JSONException) {
+    null
 }
 
-suspend fun Session.movies() = list("/movies").each(::movie)
-suspend fun Session.shows() = list("/shows").each(::show)
-suspend fun Session.movie(id: Long) = movie(json("/movies/$id"))
-suspend fun Session.show(id: Long) = show(json("/shows/$id"))
+/** Who is signed in, or null. */
+suspend fun Session.user(): User? = json("/auth/state").optJSONObject("user").also(::remember)?.let(::user)
+
+private fun movies(text: String) = JSONArray(text).each(::movie)
+private fun shows(text: String) = JSONArray(text).each(::show)
+
+suspend fun Session.home() = read("/home") { text ->
+    JSONObject(text).let {
+        Home(
+            it.optJSONArray("continue").each(::watchItem),
+            it.optJSONArray("rows").each { row ->
+                val films = row.getString("kind") == "movies"
+                val items = row.optJSONArray("items")
+                Shelf(row.getString("id"), row.getString("title"), if (films) items.each(::movie) else emptyList(), if (films) emptyList() else items.each(::show))
+            }.ifEmpty {
+                // A server older than this app sends its two rows of new arrivals under their own names.
+                listOf(
+                    Shelf("new-films", "New films", it.optJSONArray("recentMovies").each(::movie), emptyList()),
+                    Shelf("new-shows", "New shows", emptyList(), it.optJSONArray("recentShows").each(::show)),
+                ).filter { row -> row.films.isNotEmpty() || row.shows.isNotEmpty() }
+            },
+        )
+    }
+}
+
+suspend fun Session.movies() = read("/movies", ::movies)
+suspend fun Session.shows() = read("/shows", ::shows)
+suspend fun Session.movie(id: Long) = read("/movies/$id") { movie(JSONObject(it)) }
+suspend fun Session.show(id: Long) = read("/shows/$id") { show(JSONObject(it)) }
+
+/** Films and shows matching what was typed: titles, people, genres. */
+suspend fun Session.search(typed: String): Pair<List<MovieCard>, List<ShowCard>> {
+    val q = URLEncoder.encode(typed, "UTF-8")
+    return read("/movies?q=$q", ::movies) to read("/shows?q=$q", ::shows)
+}
+
+suspend fun Session.like(owner: String, id: Long, liked: Boolean) {
+    text("/${owner}s/$id/like", "PUT", JSONObject().put("liked", liked))
+}
+
+suspend fun Session.markVideo(videoId: Long, watched: Boolean) {
+    text("/videos/$videoId/watched", "PUT", JSONObject().put("watched", watched))
+}
+
+/** Saves the subtitle choices to the account, beside whatever else it holds, and says who the user now is. */
+suspend fun Session.saveSubtitles(main: String?, second: String?, size: String): User? {
+    val account = json("/auth/state").optJSONObject("user") ?: return null
+    val prefs = account.optJSONObject("prefs") ?: JSONObject()
+    prefs.put("subtitles", JSONObject().put("main", main ?: JSONObject.NULL).put("second", second ?: JSONObject.NULL).put("size", size))
+    text("/me/prefs", "PUT", prefs)
+    remember(account.put("prefs", prefs))
+    return user(account)
+}
+
+/** A whole show, or one of its seasons. */
+suspend fun Session.markShow(id: Long, season: Int?, watched: Boolean) {
+    text("/shows/$id/watched", "PUT", JSONObject().put("watched", watched).put("season", season ?: JSONObject.NULL))
+}
 
 suspend fun Session.media(videoId: Long) = json("/videos/$videoId/media").let { o ->
     Media(
@@ -250,7 +386,7 @@ suspend fun Session.media(videoId: Long) = json("/videos/$videoId/media").let { 
 }
 
 suspend fun Session.cues(videoId: Long, track: String) =
-    list("/videos/$videoId/subtitles/$track").each { Cue(it.getDouble("s"), it.getDouble("e"), it.getString("t")) }
+    read("/videos/$videoId/subtitles/$track") { text -> JSONArray(text).each { Cue(it.getDouble("s"), it.getDouble("e"), it.getString("t")) } }
 
 suspend fun Session.saveProgress(videoId: Long, position: Double, duration: Double) {
     text("/videos/$videoId/progress", "PUT", JSONObject().put("position", position).put("duration", duration))

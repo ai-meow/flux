@@ -1,4 +1,26 @@
-import type { MovieCard } from "./api";
+import type { MovieCard, Progress } from "./api";
+
+/** Where someone stands with a film, an episode, a season or a show. `left` counts episodes. */
+export interface Seen {
+  fraction: number;
+  done: boolean;
+  left?: number;
+}
+
+/** From here on a film or episode counts as seen, as on the server. */
+const SEEN = 0.95;
+
+export function seenOf(progress: Progress | null): Seen | null {
+  if (!progress || progress.duration <= 0) return null;
+  const fraction = Math.min(1, progress.position / progress.duration);
+  return fraction > 0.01 ? { fraction, done: fraction >= SEEN } : null;
+}
+
+/** For several episodes: a season, or a whole show. */
+export function seenOfMany(watched: number, total: number, started: boolean): Seen | null {
+  if (total > 0 && watched >= total) return { fraction: 1, done: true };
+  return watched > 0 || started ? { fraction: watched / Math.max(1, total), done: false, left: total - watched } : null;
+}
 
 /** 132 → "2 h 12" */
 export function runtime(minutes: number | null): string | null {

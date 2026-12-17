@@ -6,7 +6,7 @@ use std::{
 use rusqlite::Connection;
 
 /// Applied in order; `PRAGMA user_version` records how many have run.
-const MIGRATIONS: [&str; 5] = [
+const MIGRATIONS: [&str; 6] = [
     "CREATE TABLE IF NOT EXISTS movies (
         id            INTEGER PRIMARY KEY,   -- Radarr id
         tmdb_id       INTEGER,
@@ -152,6 +152,12 @@ const MIGRATIONS: [&str; 5] = [
     CREATE INDEX episodes_show ON episodes(show_id, season, number);
     CREATE INDEX episodes_video ON episodes(video_id);
     CREATE INDEX movies_video ON movies(video_id);",
+    "CREATE TABLE likes (
+        user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind     TEXT NOT NULL CHECK (kind IN ('movie', 'show')),
+        item_id  INTEGER NOT NULL,
+        PRIMARY KEY (user_id, kind, item_id)
+    );",
 ];
 
 /// One connection behind a mutex: a single writer by construction.

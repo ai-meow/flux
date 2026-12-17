@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
+import { Check, Heart } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { type Episode, imageUrl, showQuery, stillUrl } from "../api";
-import { Back, Bar, episodeQueue, seasonCount, Title } from "../components";
-import { episodeLabel, runtime } from "../format";
+import { type Episode, imageUrl, marks, showQuery, stillUrl } from "../api";
+import { Back, episodeQueue, Ring, seasonCount, Title, Toggle } from "../components";
+import { episodeLabel, runtime, seenOf, seenOfMany, timeLeft } from "../format";
 import { usePlayer } from "../player/context";
 
-const watched = (e: Episode) => !!e.progress && e.progress.position >= e.progress.duration * 0.95;
+const watched = (e: Episode) => seenOf(e.progress)?.done ?? false;
 
 export function ShowPage() {
   const id = Number(useParams().id);
@@ -19,8 +20,11 @@ export function ShowPage() {
   const upNext = show.episodes.find((e) => e.id === show.upNext);
   const seasons = [...new Set(show.episodes.map((e) => e.season))];
   // Opens on the season being watched.
-  const season = picked ?? upNext?.season ?? seasons[0];
+  const season = picked ?? upNext?.season ?? seasons[0] ?? 1;
   const play = (episode: Episode) => player.play(episodeQueue(show, episode.id));
+  const inSeason = (n: number) => show.episodes.filter((e) => e.season === n);
+  const seasonSeen = inSeason(season).every(watched);
+  const seasonName = season === 0 ? "specials" : `season ${season}`;
 
   return (
     <>
@@ -37,14 +41,27 @@ export function ShowPage() {
             {show.certification && <span className="tag">{show.certification}</span>}
             {show.ended && <span className="tag">Ended</span>}
           </p>
-          {upNext && (
-            <p className="actions">
+          <p className="actions">
+            {upNext && (
               <button type="button" className="button button-primary" onClick={() => play(upNext)}>
-                {upNext.progress ? "Resume" : "Play"} {episodeLabel({ ...upNext, title: null })}
+                {upNext.progress && !watched(upNext) ? "Resume" : "Play"} {episodeLabel({ ...upNext, title: null })}
               </button>
-              {upNext.title && <span>{upNext.title}</span>}
-            </p>
-          )}
+            )}
+            <Toggle
+              on={show.liked}
+              icon={<Heart aria-hidden="true" />}
+              send={() => marks.like("show", show.id, !show.liked)}
+            >
+              {show.liked ? "Liked" : "Like"}
+            </Toggle>
+            <Toggle
+              on={seasonSeen}
+              icon={<Check aria-hidden="true" />}
+              send={() => marks.watchShow(show.id, season, !seasonSeen)}
+            >
+              {seasonSeen ? `Seen: ${seasonName}` : `Mark ${seasonName} as seen`}
+            </Toggle>
+          </p>
         </div>
       </section>
 
@@ -73,23 +90,42 @@ export function ShowPage() {
           <dd>
             {show.episodes.length} here{show.runtime ? ` · about ${runtime(show.runtime)} each` : ""}
           </dd>
+          <dt>Seen</dt>
+          <dd>
+            {show.watched} of {show.episodes.length}
+          </dd>
         </dl>
       </section>
 
       <section>
         {seasons.length > 1 ? (
           <p className="chips">
-            {seasons.map((n) => (
-              <button
-                key={n}
-                type="button"
-                aria-pressed={n === season}
-                className={`tag${n === season ? " tag-on" : ""}`}
-                onClick={() => setPicked(n)}
-              >
-                {n === 0 ? "Specials" : `Season ${n}`}
-              </button>
-            ))}
+            {seasons.map((n) => {
+              const episodes = inSeason(n);
+              const count = episodes.filter(watched).length;
+              const seen = seenOfMany(
+                count,
+                episodes.length,
+                episodes.some((e) => e.progress),
+              ) ?? { fraction: 0, done: false };
+              return (
+                <button
+                  key={n}
+                  type="button"
+                  aria-pressed={n === season}
+                  className={`tag${n === season ? " tag-on" : ""}`}
+                  onClick={() => setPicked(n)}
+                >
+                  {n === 0 ? "Specials" : `Season ${n}`}
+                  <Ring seen={seen} plain />
+                  {!seen.done && (
+                    <span className="muted">
+                      {count} / {episodes.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </p>
         ) : (
           <h2>{season === 0 ? "Specials" : `Season ${season}`}</h2>
@@ -102,24 +138,34 @@ export function ShowPage() {
                 <button type="button" className="episode" onClick={() => play(episode)}>
                   <span className="episode-art">
                     <img src={stillUrl(episode.id)} alt="" loading="lazy" decoding="async" />
-                    {episode.progress && <Bar value={episode.progress.position / episode.progress.duration} />}
                   </span>
                   <span className="episode-text">
                     <strong>
                       {episode.number}. {episode.title ?? "Untitled"}
                     </strong>
                     <span className="muted">
-                      {[runtime(episode.runtime), episode.airDate, watched(episode) && "Watched"]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      {[runtime(episode.runtime), episode.airDate].filter(Boolean).join(" · ")}
                     </span>
                     {episode.overview && <span className="episode-overview">{episode.overview}</span>}
                   </span>
+                  <EpisodeState episode={episode} />
                 </button>
               </li>
             ))}
         </ol>
       </section>
     </>
+  );
+}
+
+/** At the end of an episode's row: how much is left of it, or that it is seen. */
+function EpisodeState({ episode }: { episode: Episode }) {
+  const seen = seenOf(episode.progress);
+  if (!seen) return null;
+  return (
+    <span className="episode-state">
+      {!seen.done && episode.progress && <span>{timeLeft(episode.progress)}</span>}
+      <Ring seen={seen} plain />
+    </span>
   );
 }

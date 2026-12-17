@@ -1,7 +1,7 @@
 # Flux
 
-A fast, self-hosted media server and player. Films and shows today; music and an
-Android TV app next.
+A fast, self-hosted media server and player. Films and shows today, in the browser and
+on Android TV; music next.
 
 - **Double subtitles**: any two languages at once, with size and timing controls.
 - **Picture-in-picture with subtitles**: the whole player moves into the floating window.
@@ -60,10 +60,14 @@ device cannot decode a file's sound.
 
 ```sh
 cd apps/tv
-./gradlew assembleDebug                      # needs JDK 21 and the Android SDK
-adb connect <television address>             # developer options › network debugging
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease                    # needs JDK 21 and the Android SDK
+adb connect <television address>             # developer options › USB or network debugging
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
+
+The release build is the one to install: shrunk and optimised, it starts and scrolls several
+times faster than the debug build on a television's small processor. It is signed with the
+build machine's debug key, so an update must come from the same machine as the first install.
 
 Every pull request and every push to `main` also builds the APK: it is the `flux-tv` artifact of
 the CI run. On first start the app asks for the server's address, then shows a six-digit code.

@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.allowRgb565
 import coil3.request.crossfade
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -41,7 +43,9 @@ class MainActivity : ComponentActivity() {
         SingletonImageLoader.setSafe { context ->
             ImageLoader.Builder(context)
                 .components { add(OkHttpNetworkFetcherFactory(callFactory = { session.http })) }
-                .crossfade(true)
+                // Posters need no transparency: half the memory, and less to draw on a small chip.
+                .allowRgb565(true)
+                .crossfade(120)
                 .build()
         }
         setContent { App(session) }
@@ -86,11 +90,25 @@ class AppScope(val session: Session, val signedOut: () -> Unit) {
 
 val LocalApp = staticCompositionLocalOf<AppScope> { error("no app") }
 
+/** Who is signed in on this television, and what they can do about it. */
+class Account(val user: User, val update: (User) -> Unit, val signOut: () -> Unit, val changeServer: () -> Unit)
+
 @Composable
 fun App(session: Session) {
-    var gate by remember { mutableStateOf(if (session.server == null) Gate.Server else Gate.Checking) }
+    // Someone who was signed in last time sees their library at once; the server is asked underneath.
+    var gate by remember {
+        val known = session.remembered.takeIf { session.signedIn }
+        mutableStateOf(
+            when {
+                session.server == null -> Gate.Server
+                known != null -> Gate.Open(known)
+                else -> Gate.Checking
+            },
+        )
+    }
     val scope = rememberCoroutineScope()
 
+    CompositionLocalProvider(LocalBringIntoViewSpec provides rememberRoomyScroll()) {
     Box(Modifier.fillMaxSize().background(Tokens.Bg)) {
         when (val now = gate) {
             Gate.Server -> ServerScreen(session) { gate = Gate.Checking }
@@ -119,7 +137,15 @@ fun App(session: Session) {
             Gate.Code -> CodeScreen(session, onSignedIn = { gate = Gate.Checking }, onChangeServer = { gate = Gate.Server })
 
             is Gate.Open -> {
-                val app = remember(now) { AppScope(session) { gate = Gate.Code } }
+                val app = remember { AppScope(session) { gate = Gate.Code } }
+                LaunchedEffect(Unit) {
+                    try {
+                        // Their settings may have changed elsewhere since this television last asked.
+                        gate = session.user()?.let(Gate::Open) ?: Gate.Code
+                    } catch (_: IOException) {
+                        // Each screen says so itself when the server does not answer.
+                    }
+                }
                 val signOut: () -> Unit = {
                     scope.launch {
                         try {
@@ -131,15 +157,17 @@ fun App(session: Session) {
                         gate = Gate.Code
                     }
                 }
-                CompositionLocalProvider(LocalApp provides app) { Library(now.user, signOut) }
+                val account = Account(now.user, { gate = Gate.Open(it) }, signOut) { gate = Gate.Server }
+                CompositionLocalProvider(LocalApp provides app) { Library(account) }
             }
         }
+    }
     }
 }
 
 /** The signed-in app: a stack of screens, the remote's Back button pops it. */
 @Composable
-private fun Library(user: User, signOut: () -> Unit) {
+private fun Library(account: Account) {
     val stack = remember { mutableStateListOf<Screen>(Screen.Browse) }
     val states = rememberSaveableStateHolder()
     val focus = remember { FocusMemory() }
@@ -151,14 +179,14 @@ private fun Library(user: User, signOut: () -> Unit) {
     CompositionLocalProvider(LocalFocusMemory provides focus, LocalScreen provides top.key) {
         states.SaveableStateProvider(top.key) {
             when (top) {
-                Screen.Browse -> Browse(user, open, signOut)
+                Screen.Browse -> Browse(account, open)
                 is Screen.Film -> FilmPage(top.id, open)
                 is Screen.Series -> SeriesPage(top.id, open)
                 is Screen.Play -> Player(
                     queue = top.queue,
                     index = top.index,
                     restart = top.restart,
-                    user = user,
+                    user = account.user,
                     // The next episode replaces this one, so Back returns to the show.
                     onNext = { stack[stack.lastIndex] = Screen.Play(top.queue, top.index + 1, restart = true) },
                     onClose = back,
@@ -179,7 +207,9 @@ fun <T : Any> Loaded(key: String, load: suspend (Session) -> T, content: @Compos
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(key, attempt) {
         try {
-            app.cache[key] = load(app.session)
+            val fresh = load(app.session)
+            // The same answer again changes nothing, and so redraws nothing.
+            if (app.cache[key] != fresh) app.cache[key] = fresh
             failure = null
         } catch (e: ApiError) {
             if (e.status == 401) app.signedOut() else failure = e.message

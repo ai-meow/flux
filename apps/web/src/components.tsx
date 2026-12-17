@@ -1,8 +1,8 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Check, ChevronLeft, Heart } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { imageUrl, type MovieCard, movieQuery, type Show, type ShowCard, showQuery, type WatchItem } from "./api";
-import { episodeLabel, runtime, timeLeft } from "./format";
+import { episodeLabel, runtime, type Seen, seenOf, seenOfMany, timeLeft } from "./format";
 import { type Playable, usePlayer } from "./player/context";
 
 const detailOf = (parts: (string | number | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
@@ -15,6 +15,7 @@ export function MoviePoster({ movie }: { movie: MovieCard }) {
     <Link to={`/movies/${movie.id}`} className="poster" viewTransition onPointerEnter={warm} onFocus={warm}>
       <span className="poster-art">
         <img src={imageUrl("movie", movie.id, "poster")} alt="" loading="lazy" decoding="async" />
+        <Marks seen={seenOf(movie.progress)} liked={movie.liked} />
       </span>
       <strong>{movie.title}</strong>
       <span>{detailOf([movie.year, runtime(movie.runtime), movie.ratings.imdb?.toFixed(1)])}</span>
@@ -29,11 +30,98 @@ export function ShowPoster({ show }: { show: ShowCard }) {
     <Link to={`/shows/${show.id}`} className="poster" viewTransition onPointerEnter={warm} onFocus={warm}>
       <span className="poster-art">
         <img src={imageUrl("show", show.id, "poster")} alt="" loading="lazy" decoding="async" />
+        <Marks seen={seenOfMany(show.watched, show.episodes, show.started)} liked={show.liked} />
       </span>
       <strong>{show.title}</strong>
       <span>{detailOf([show.year, seasonCount(show.seasons), show.rating?.toFixed(1)])}</span>
     </Link>
   );
+}
+
+/**
+ * Where someone stands, as one small ring: it fills with what has been watched,
+ * can hold the number of episodes left, and turns into a tick once all is seen.
+ * `plain` is for a ring set in a line of text rather than on a picture.
+ */
+export function Ring({ seen, plain = false }: { seen: Seen; plain?: boolean }) {
+  const label = seen.done ? "Seen" : seen.left ? `${seen.left} left` : `${Math.round(seen.fraction * 100)} % seen`;
+  if (seen.done) {
+    return (
+      <span className="ring ring-done" role="img" aria-label={label}>
+        <Check aria-hidden="true" />
+      </span>
+    );
+  }
+  return (
+    <span className={plain ? "ring ring-plain" : "ring"} role="img" aria-label={label}>
+      <svg viewBox="0 0 36 36" aria-hidden="true">
+        <circle cx="18" cy="18" r="14" />
+        {seen.fraction > 0 && (
+          <circle cx="18" cy="18" r="14" pathLength="100" strokeDasharray={`${seen.fraction * 100} 100`} />
+        )}
+      </svg>
+      {!plain && !!seen.left && seen.left < 100 && <b>{seen.left}</b>}
+    </span>
+  );
+}
+
+/** The corner marks of a poster: liked on the left, seen on the right. */
+function Marks({ seen, liked }: { seen: Seen | null; liked: boolean }) {
+  return (
+    <>
+      {liked && (
+        <span className="mark-liked" role="img" aria-label="Liked">
+          <Heart aria-hidden="true" />
+        </span>
+      )}
+      {seen && (
+        <span className="mark-seen">
+          <Ring seen={seen} />
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Sends a change of mark, then reads everything again: a like or a "seen" shows on many pages. */
+function useMark() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (send: () => Promise<void>) => send(),
+    onSettled: () => queryClient.invalidateQueries(),
+  });
+}
+
+/** A button that is either on or off, such as "Liked" or "Seen". */
+export function Toggle({
+  on,
+  icon,
+  children,
+  send,
+}: {
+  on: boolean;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  send: () => Promise<void>;
+}) {
+  const mark = useMark();
+  return (
+    <button
+      type="button"
+      className={`button button-toggle${on ? " button-on" : ""}`}
+      aria-pressed={on}
+      disabled={mark.isPending}
+      onClick={() => mark.mutate(send)}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}
+
+/** A row of posters that scrolls sideways. */
+export function Shelf({ children }: { children: React.ReactNode }) {
+  return <div className="shelf">{children}</div>;
 }
 
 export const seasonCount = (n: number) => (n === 1 ? "1 season" : `${n} seasons`);

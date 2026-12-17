@@ -106,7 +106,8 @@ fun ServerScreen(session: Session, onDone: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 96.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
+    // Everything sits in the top half: the on-screen keyboard opens over the bottom one.
+    Column(Modifier.fillMaxSize().padding(horizontal = 96.dp).padding(top = 52.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Label("Where is your Flux server?", style = Type.Hero)
         Label("Its address is the one you open in a browser at home.", color = Tokens.Muted)
         val interaction = remember { MutableInteractionSource() }

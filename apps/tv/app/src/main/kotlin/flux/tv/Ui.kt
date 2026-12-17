@@ -2,10 +2,12 @@ package flux.tv
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -30,16 +33,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -85,9 +92,10 @@ fun Label(
 
 /** Outlines from Lucide (ISC licence), the set the web app uses. */
 object Icons {
-    private fun icon(path: String) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+    private fun icon(path: String, filled: Boolean = false) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .addPath(
             pathData = addPathNodes(path),
+            fill = if (filled) SolidColor(Color.White) else null,
             stroke = SolidColor(Color.White),
             strokeLineWidth = 2f,
             strokeLineCap = StrokeCap.Round,
@@ -101,6 +109,11 @@ object Icons {
     val Captions = icon("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M7 15h4m4 0h2M7 11h2m4 0h4")
     val AudioLines = icon("M2 10v3 M6 6v11 M10 3v18 M14 8v7 M18 5v13 M22 10v3")
     val Check = icon("M20 6 9 17l-5-5")
+    private const val HEART = "M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"
+    val Heart = icon(HEART)
+    val HeartFilled = icon(HEART, filled = true)
+    val Search = icon("M21 21l-4.34-4.34 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0z")
+    val Settings = icon("M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z")
     val RotateCcw = icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5")
 }
 
@@ -151,11 +164,13 @@ fun Modifier.focusKey(item: String, first: Boolean = false): Modifier {
  * Anything the remote can land on and press. Focus lifts it slightly and draws
  * the accent ring around it; `content` is told so it can answer too.
  */
+private val RING = 3.dp
+
 @Composable
 fun Pressable(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(Tokens.RadiusCard),
+    radius: Dp = Tokens.RadiusCard,
     lift: Float = 1.06f,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
@@ -168,9 +183,10 @@ fun Pressable(
                 scaleX = scale
                 scaleY = scale
             }
-            .border(3.dp, if (focused) Tokens.Accent else Color.Transparent, shape)
-            .padding(3.dp)
-            .clip(shape)
+            // The picture's corners are rounded less than the ring's, by the ring's width, so the two curves stay parallel.
+            .border(RING, if (focused) Tokens.Accent else Color.Transparent, RoundedCornerShape(radius))
+            .padding(RING)
+            .clip(RoundedCornerShape(radius - RING))
             .clickable(interaction, indication = null, onClick = onClick),
         content = { content(focused) },
     )
@@ -184,6 +200,7 @@ fun Action(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     selected: Boolean = false,
+    trailing: (@Composable (ink: Color) -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -201,6 +218,82 @@ fun Action(
     ) {
         if (icon != null) Icon(icon, ink, 20.dp)
         Label(text, style = Type.Title, color = ink, lines = 1)
+        trailing?.invoke(ink)
+    }
+}
+
+// --- Seen and liked -------------------------------------------------------------
+
+/**
+ * Where someone stands, as one small ring: it fills with what has been watched,
+ * can hold the number of episodes left, and turns into a tick once all is seen.
+ * `ink` is the colour under it when it sits on a button rather than on a picture.
+ */
+@Composable
+fun Ring(seen: Seen, size: Dp = 30.dp, onPicture: Boolean = true, ink: Color = Tokens.Text) {
+    val count = seen.left?.takeIf { onPicture && !seen.done && it in 1..99 }?.toString()
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(size)) {
+            val stroke = this.size.width * 0.12f
+            val inset = Offset(stroke * 0.9f, stroke * 0.9f)
+            val arc = Size(this.size.width - inset.x * 2, this.size.height - inset.y * 2)
+            if (seen.done) {
+                drawCircle(Tokens.Accent)
+                val w = this.size.width
+                val tick = Path().apply {
+                    moveTo(w * 0.30f, w * 0.52f)
+                    lineTo(w * 0.44f, w * 0.66f)
+                    lineTo(w * 0.71f, w * 0.36f)
+                }
+                drawPath(tick, Tokens.Bg, style = Stroke(stroke * 1.1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            } else {
+                if (onPicture) drawCircle(Tokens.Bg.copy(alpha = 0.86f))
+                drawArc(if (onPicture) Tokens.LineStrong else ink.copy(alpha = 0.28f), 0f, 360f, false, inset, arc, style = Stroke(stroke))
+                // Nothing watched draws nothing: a rounded stroke of no length would still leave a dot.
+                if (seen.fraction > 0f) {
+                    drawArc(if (onPicture || ink == Tokens.Text) Tokens.Accent else ink, -90f, 360f * seen.fraction, false, inset, arc, style = Stroke(stroke, cap = StrokeCap.Round))
+                }
+            }
+        }
+        if (count != null) Label(count, style = Type.Small.copy(fontWeight = FontWeight(600)), lines = 1)
+    }
+}
+
+/** The corner marks of a poster or still: liked on the left, seen on the right. */
+@Composable
+fun BoxScope.Marks(seen: Seen?, liked: Boolean) {
+    if (liked) {
+        Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(28.dp).clip(CircleShape).background(Tokens.Bg.copy(alpha = 0.86f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.HeartFilled, Tokens.Text, 15.dp)
+        }
+    }
+    if (seen != null) Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { Ring(seen) }
+}
+
+// --- Scrolling ------------------------------------------------------------------
+
+/**
+ * How far a list scrolls to show what the remote lands on. It keeps the screen's
+ * margin around the focused item, so a row's heading and the first card's own
+ * padding come back into view with it instead of staying cut at the edge.
+ */
+@Composable
+fun rememberRoomyScroll(): BringIntoViewSpec {
+    val margin = with(LocalDensity.current) { Edge.toPx() }
+    return remember(margin) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                // Something larger than the screen is shown from its start.
+                val room = minOf(margin, ((containerSize - size) / 2).coerceAtLeast(0f))
+                val before = offset - room
+                val after = offset + size + room - containerSize
+                return when {
+                    before < 0 -> before
+                    after > 0 -> minOf(after, before)
+                    else -> 0f
+                }
+            }
+        }
     }
 }
 
