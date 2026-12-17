@@ -122,6 +122,30 @@ fn rows(conn: &Connection, user: i64, day: i64) -> rusqlite::Result<Vec<Value>> 
 
     let score = "json_extract(m.ratings, '$.imdb')";
     let unseen = "(p.position_s IS NULL OR p.position_s < p.duration_s * 0.95)";
+
+    // What TMDB recommends after the last films this viewer liked or finished, kept to what the library holds.
+    let sources: Vec<(i64, String, bool)> = conn
+        .prepare(&format!(
+            "SELECT m.id, m.title, {LIKED_FILM} AS liked FROM movies m
+             LEFT JOIN progress p ON p.video_id = m.video_id AND p.user_id = :user
+             WHERE similar_synced = 1 AND (liked OR p.position_s >= p.duration_s * 0.95)
+             ORDER BY p.updated_at DESC NULLS LAST, m.id DESC LIMIT 3"
+        ))?
+        .query_map(named_params! { ":user": user }, |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, title, liked) in sources {
+        let near = cards(
+            format!(
+                "{films} JOIN similar s ON s.tmdb_id = m.tmdb_id AND s.movie_id = :p WHERE {unseen} ORDER BY s.ord"
+            ),
+            Some(&id.to_string()),
+            movies::card,
+        )?;
+        let title = format!("Because you {} {title}", if liked { "liked" } else { "watched" });
+        add(format!("because/{id}"), title, "movies", 3, near);
+    }
     let best = cards(
         format!("{films} WHERE {unseen} AND {score} >= 7.5 ORDER BY {score} DESC LIMIT {ROW}"),
         None,
@@ -201,6 +225,38 @@ pub async fn home(AxumState(state): AxumState<State>, Extension(user): Extension
 mod tests {
     use super::*;
     use crate::db::Db;
+
+    #[tokio::test]
+    async fn a_liked_film_brings_what_goes_with_it_from_the_library() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        db.call(|conn| {
+            conn.execute_batch("INSERT INTO users (id, name, password_hash, role) VALUES (1, 'ada', 'x', 'admin');")?;
+            for n in 1..=5 {
+                conn.execute_batch(&format!(
+                    "INSERT INTO videos (id, path) VALUES ({n}, '/{n}');
+                     INSERT INTO movies (id, tmdb_id, title, sort_title, genres, ratings, video_id, added_at, similar_synced)
+                     VALUES ({n}, {}, 'Film {n}', 'film {n}', '[]', '{{}}', {n}, '2026-01-0{n}', {});",
+                    100 + n,
+                    i32::from(n == 1)
+                ))?;
+            }
+            // Film 1 is liked; TMDB recommends films 5, 3, 2 and 4, and one the library does not hold. Film 3 is seen.
+            conn.execute_batch(
+                "INSERT INTO likes (user_id, kind, item_id) VALUES (1, 'movie', 1);
+                 INSERT INTO similar (movie_id, ord, tmdb_id, title) VALUES
+                     (1, 0, 105, 'Film 5'), (1, 1, 999, 'Elsewhere'), (1, 2, 103, 'Film 3'), (1, 3, 102, 'Film 2'), (1, 4, 104, 'Film 4');
+                 INSERT INTO progress (user_id, video_id, position_s, duration_s) VALUES (1, 3, 100, 100);",
+            )?;
+            let rows = rows(conn, 1, 2_461_000)?;
+            let row = rows.iter().find(|r| r["id"] == "because/1").expect("the row is there");
+            assert_eq!(row["title"], "Because you liked Film 1");
+            let ids: Vec<i64> = row["items"].as_array().unwrap().iter().filter_map(|f| f["id"].as_i64()).collect();
+            assert_eq!(ids, [5, 2, 4]);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
 
     #[tokio::test]
     async fn rows_come_from_what_the_library_holds() {

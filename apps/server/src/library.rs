@@ -77,6 +77,10 @@ pub async fn sync(state: &State) -> anyhow::Result<String> {
         report.push(format!("{} films", radarr::sync_movies(state).await?));
         report.push(format!("{} new cast lists", radarr::sync_credits(state).await?));
         report.push(format!("{} new logos", radarr::sync_logos(state).await?));
+        report.push(format!(
+            "{} new recommendation lists",
+            radarr::sync_similar(state).await?
+        ));
     }
     if !settings.sonarr_url.is_empty() && !settings.sonarr_key.is_empty() {
         let (shows, episodes) = sonarr::sync_shows(state).await?;
