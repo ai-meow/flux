@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { arrivingQuery, homeQuery, imageUrl, type MovieCard, type WatchItem } from "../api";
-import { Bar, itemLink, MovieGrid, ResumeCard, ShowGrid, Title, usePlayItem } from "../components";
+import { arrivingQuery, type HomeRow, homeQuery, imageUrl, type MovieCard, type WatchItem } from "../api";
+import { Bar, itemLink, MoviePoster, ResumeCard, Shelf, ShowPoster, Title, usePlayItem } from "../components";
 import { runtime, timeLeft } from "../format";
 
 const asItem = (movie: MovieCard): WatchItem => ({
@@ -15,6 +15,20 @@ const asItem = (movie: MovieCard): WatchItem => ({
   progress: null,
 });
 
+/** The two rows of new arrivals fill the page's width; the others scroll sideways. */
+function Row({ row, without }: { row: HomeRow; without?: number }) {
+  const posters =
+    row.kind === "movies"
+      ? row.items.filter((m) => m.id !== without).map((movie) => <MoviePoster key={movie.id} movie={movie} />)
+      : row.items.map((show) => <ShowPoster key={show.id} show={show} />);
+  return (
+    <section>
+      <h2>{row.title}</h2>
+      {row.id.startsWith("new-") ? <div className="grid">{posters}</div> : <Shelf>{posters}</Shelf>}
+    </section>
+  );
+}
+
 export function Home() {
   const { data } = useQuery(homeQuery);
   const arriving = useQuery(arrivingQuery).data ?? [];
@@ -22,7 +36,8 @@ export function Home() {
   if (!data) return null;
 
   const [resume, ...others] = data.continue;
-  const latest = data.recentMovies[0];
+  const newFilms = data.rows.find((row) => row.id === "new-films");
+  const latest = newFilms?.kind === "movies" ? newFilms.items[0] : undefined;
   const hero = resume ?? (latest && asItem(latest));
 
   return (
@@ -65,17 +80,10 @@ export function Home() {
         </section>
       )}
 
-      <section>
-        <h2>Films just added</h2>
-        <MovieGrid movies={data.recentMovies.filter((m) => !(hero?.kind === "movie" && m.id === hero.id))} />
-      </section>
-
-      {data.recentShows.length > 0 && (
-        <section>
-          <h2>Shows just added</h2>
-          <ShowGrid shows={data.recentShows} />
-        </section>
-      )}
+      {data.rows.map((row) => (
+        // The film shown large at the top is not repeated just under it.
+        <Row key={row.id} row={row} without={row.id === "new-films" && hero?.kind === "movie" ? hero.id : undefined} />
+      ))}
 
       {arriving.length > 0 && (
         <section>

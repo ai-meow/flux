@@ -9,7 +9,7 @@ use axum::{
     middleware,
     response::Response,
     routing::{get, patch, post, put},
-    Extension, Json, Router,
+    Json, Router,
 };
 use rusqlite::{OptionalExtension, Row, ToSql};
 use serde::Deserialize;
@@ -26,11 +26,9 @@ use tower_http::{
 };
 
 use crate::{
-    admin,
-    auth::{self, User},
-    connect,
+    admin, auth, connect,
     error::{ApiResult, AppError},
-    media, movies, playback, radarr, shows, sonarr, State,
+    home, marks, media, movies, playback, radarr, shows, sonarr, State,
 };
 
 pub fn router(state: State) -> Router {
@@ -45,12 +43,16 @@ pub fn router(state: State) -> Router {
         .route_layer(middleware::from_fn(auth::require_admin));
     // Default deny: every route here needs a session.
     let private = Router::new()
-        .route("/home", get(home))
+        .route("/home", get(home::home))
         .route("/arriving", get(arriving))
         .route("/movies", get(movies::list))
         .route("/movies/{id}", get(movies::detail))
         .route("/shows", get(shows::list))
         .route("/shows/{id}", get(shows::detail))
+        .route("/movies/{id}/like", put(marks::like_movie))
+        .route("/shows/{id}/like", put(marks::like_show))
+        .route("/shows/{id}/watched", put(marks::watch_show))
+        .route("/videos/{id}/watched", put(marks::watch_video))
         .route("/videos/{id}/media", get(playback::media))
         .route("/videos/{id}/stream", get(playback::stream))
         .route("/videos/{id}/remux", get(playback::remux))
@@ -162,77 +164,6 @@ pub async fn serve_file(path: &FsPath, req: Request, cache: &'static str) -> Api
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     Ok(res)
-}
-
-// --- Home -----------------------------------------------------------------------
-
-/// Something to resume, film or episode, in the shape the home page shows it.
-/// `id` is the film's or the show's.
-fn watch_item(kind: &str, id: i64, title: &Value, logo: &Value, detail: String, image: String, video: &Value) -> Value {
-    json!({ "kind": kind, "id": id, "title": title, "hasLogo": logo, "detail": detail, "image": image,
-            "videoId": video["videoId"], "progress": video["progress"] })
-}
-
-async fn home(AxumState(state): AxumState<State>, Extension(user): Extension<User>) -> ApiResult<Json<Value>> {
-    let user = user.id;
-    let resume = format!(
-        "{} WHERE p.position_s > 30 AND p.position_s < p.duration_s * 0.95 ORDER BY p.updated_at DESC LIMIT 12",
-        movies::CARD
-    );
-    let continue_watching = state
-        .db
-        .call(move |conn| {
-            // Films in progress, and for each show being watched, its next episode.
-            let mut items: Vec<(String, Value)> = conn
-                .prepare(&resume)?
-                .query_map(&[(":user", &user)], |r| {
-                    let movie = movies::card(r)?;
-                    let id = movie["id"].as_i64().unwrap_or(0);
-                    let year = movie["year"].as_i64().map(|y| y.to_string()).unwrap_or_default();
-                    let image = format!("/api/images/movie/{id}/backdrop");
-                    let item = watch_item("movie", id, &movie["title"], &movie["hasLogo"], year, image, &movie);
-                    Ok((r.get::<_, String>("updated_at")?, item))
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            let watched_shows: Vec<(i64, Value, Value)> = conn
-                .prepare(
-                    "SELECT DISTINCT s.id, s.title, s.logo_url IS NOT NULL FROM progress p
-                     JOIN episodes e ON e.video_id = p.video_id JOIN shows s ON s.id = e.show_id WHERE p.user_id = ?1",
-                )?
-                .query_map([user], |r| {
-                    Ok((r.get(0)?, json!(r.get::<_, String>(1)?), json!(r.get::<_, bool>(2)?)))
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            for (show, title, logo) in watched_shows {
-                let Some((episode, Some(watched))) = shows::up_next(conn, user, show)? else {
-                    continue;
-                };
-                let number = format!(
-                    "S{:02} E{:02}",
-                    episode["season"].as_i64().unwrap_or(0),
-                    episode["number"].as_i64().unwrap_or(0)
-                );
-                let detail = match episode["title"].as_str() {
-                    Some(name) => format!("{number} · {name}"),
-                    None => number,
-                };
-                let image = format!("/api/images/episode/{}/still", episode["id"]);
-                items.push((
-                    watched,
-                    watch_item("episode", show, &title, &logo, detail, image, &episode),
-                ));
-            }
-            items.sort_by(|a, b| b.0.cmp(&a.0));
-            Ok(items.into_iter().take(12).map(|(_, item)| item).collect::<Vec<_>>())
-        })
-        .await?;
-    let recent_movies = format!("{} ORDER BY m.added_at DESC LIMIT 18", movies::CARD);
-    let recent_shows = format!("{} ORDER BY s.added_at DESC LIMIT 12", shows::CARD);
-    Ok(Json(json!({
-        "continue": continue_watching,
-        "recentMovies": rows(&state, Some(user), recent_movies, None, movies::card).await?,
-        "recentShows": rows(&state, None, recent_shows, None, shows::card).await?,
-    })))
 }
 
 /// What Radarr and Sonarr are downloading right now. A source that fails is left out.

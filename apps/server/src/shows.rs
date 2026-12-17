@@ -16,7 +16,12 @@ use crate::{
 
 pub const CARD: &str = "SELECT s.*, s.logo_url IS NOT NULL AS has_logo,
                                (SELECT COUNT(DISTINCT season) FROM episodes e WHERE e.show_id = s.id AND season > 0) AS seasons,
-                               (SELECT COUNT(*) FROM episodes e WHERE e.show_id = s.id) AS episodes
+                               (SELECT COUNT(*) FROM episodes e WHERE e.show_id = s.id) AS episodes,
+                               (SELECT COUNT(*) FROM episodes e JOIN progress p ON p.video_id = e.video_id AND p.user_id = :user
+                                 WHERE e.show_id = s.id AND p.position_s >= p.duration_s * 0.95) AS watched,
+                               EXISTS (SELECT 1 FROM episodes e JOIN progress p ON p.video_id = e.video_id AND p.user_id = :user
+                                        WHERE e.show_id = s.id) AS started,
+                               EXISTS (SELECT 1 FROM likes l WHERE l.user_id = :user AND l.kind = 'show' AND l.item_id = s.id) AS liked
                         FROM shows s";
 
 pub fn card(row: &Row) -> rusqlite::Result<Value> {
@@ -31,6 +36,10 @@ pub fn card(row: &Row) -> rusqlite::Result<Value> {
         "seasons": row.get::<_, i64>("seasons")?,
         "episodes": row.get::<_, i64>("episodes")?,
         "hasLogo": row.get::<_, bool>("has_logo")?,
+        // Episodes this user has seen to the end, and whether any was ever played.
+        "watched": row.get::<_, i64>("watched")?,
+        "started": row.get::<_, bool>("started")?,
+        "liked": row.get::<_, bool>("liked")?,
     }))
 }
 
@@ -69,7 +78,7 @@ pub fn up_next(conn: &Connection, user: i64, show: i64) -> rusqlite::Result<Opti
     let last: Option<Watched> = conn
         .query_row(
             &format!(
-                "{EPISODE} WHERE e.show_id = :show AND p.updated_at IS NOT NULL ORDER BY p.updated_at DESC LIMIT 1"
+                "{EPISODE} WHERE e.show_id = :show AND p.updated_at IS NOT NULL ORDER BY p.updated_at DESC, e.season DESC, e.number DESC LIMIT 1"
             ),
             named_params! { ":user": user, ":show": show },
             watched,
@@ -100,7 +109,11 @@ pub fn up_next(conn: &Connection, user: i64, show: i64) -> rusqlite::Result<Opti
     }
 }
 
-pub async fn list(AxumState(state): AxumState<State>, Query(search): Query<Search>) -> ApiResult<Json<Vec<Value>>> {
+pub async fn list(
+    AxumState(state): AxumState<State>,
+    Extension(user): Extension<User>,
+    Query(search): Query<Search>,
+) -> ApiResult<Json<Vec<Value>>> {
     let pattern = search.pattern();
     let filter = if pattern.is_some() {
         "WHERE s.title LIKE :p OR s.genres LIKE :p OR s.network LIKE :p"
@@ -110,7 +123,7 @@ pub async fn list(AxumState(state): AxumState<State>, Query(search): Query<Searc
     Ok(Json(
         rows(
             &state,
-            None,
+            Some(user.id),
             format!("{CARD} {filter} ORDER BY s.sort_title"),
             pattern,
             card,
@@ -127,14 +140,18 @@ pub async fn detail(
     let show = state
         .db
         .call(move |conn| {
-            let found = conn.query_row(&format!("{CARD} WHERE s.id = ?1"), [id], |r| {
-                let mut show = card(r)?;
-                show["overview"] = json!(r.get::<_, Option<String>>("overview")?);
-                show["certification"] = json!(r.get::<_, Option<String>>("certification")?);
-                show["runtime"] = json!(r.get::<_, Option<i64>>("runtime_min")?);
-                show["imdbId"] = json!(r.get::<_, Option<String>>("imdb_id")?);
-                Ok(show)
-            });
+            let found = conn.query_row(
+                &format!("{CARD} WHERE s.id = :id"),
+                named_params! { ":id": id, ":user": user.id },
+                |r| {
+                    let mut show = card(r)?;
+                    show["overview"] = json!(r.get::<_, Option<String>>("overview")?);
+                    show["certification"] = json!(r.get::<_, Option<String>>("certification")?);
+                    show["runtime"] = json!(r.get::<_, Option<i64>>("runtime_min")?);
+                    show["imdbId"] = json!(r.get::<_, Option<String>>("imdb_id")?);
+                    Ok(show)
+                },
+            );
             let Some(mut show) = found.optional()? else {
                 return Ok(None);
             };

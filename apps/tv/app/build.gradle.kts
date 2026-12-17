@@ -17,8 +17,20 @@ android {
         versionName = "0.1.0"
     }
 
+    buildTypes {
+        release {
+            // What goes on a television: shrunk and optimised, which is what makes it start and scroll fast.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Installed by hand rather than from a shop, so the build machine's own key signs it.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {

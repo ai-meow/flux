@@ -283,6 +283,152 @@ main > section {
   background: var(--accent-lit);
 }
 
+/* Liked, seen: lit in the accent colour while it holds. */
+.button-toggle {
+  gap: 10px;
+  padding: 0 20px;
+}
+
+.button-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
+.button-on,
+.button-on:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.button-on .lucide-heart {
+  fill: currentcolor;
+}
+
+.button:disabled {
+  opacity: 0.6;
+}
+
+/* --- Seen and liked ------------------------------------------------------- */
+
+.ring {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgb(from var(--bg) r g b / 0.86);
+  color: var(--text);
+}
+
+.ring svg {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  rotate: -90deg;
+}
+
+.ring circle {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 4;
+}
+
+.ring circle + circle {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+
+.ring b {
+  grid-area: 1 / 1;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ring-done {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.ring-done svg {
+  width: 62%;
+  height: 62%;
+  rotate: none;
+  stroke-width: 3.2;
+}
+
+/* Set in a line of text: no disc behind it, and the size of the words. */
+.ring-plain {
+  width: 22px;
+  height: 22px;
+  background: none;
+}
+
+.ring-plain.ring-done,
+.tag .ring-done,
+.episode-state .ring-done {
+  width: 22px;
+  height: 22px;
+  background: var(--accent);
+}
+
+.mark-seen,
+.mark-liked {
+  position: absolute;
+  top: 8px;
+  z-index: 1;
+}
+
+.mark-seen {
+  right: 8px;
+}
+
+.mark-liked {
+  left: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgb(from var(--bg) r g b / 0.86);
+  color: var(--text);
+}
+
+/* A poster sets its captions in grey; its marks keep their own colours. */
+.poster-art :is(.ring, .mark-liked) {
+  color: var(--text);
+}
+
+.poster-art .ring-done {
+  color: var(--bg);
+}
+
+.mark-liked svg {
+  width: 16px;
+  height: 16px;
+  fill: currentcolor;
+}
+
+/* A row of the home page: posters side by side, scrolled sideways. */
+.shelf {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(130px, 13vw, 176px);
+  gap: 20px;
+  padding-block: 4px 12px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.shelf > * {
+  scroll-snap-align: start;
+  /* Off-screen posters of a row still need their width, or the row cannot be scrolled to them. */
+  content-visibility: visible;
+}
+
 /* The way back sits on the cover itself, top left, where a hand expects it. */
 .back {
   position: absolute;
@@ -729,6 +875,9 @@ main > .about {
 }
 
 .chips .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   padding: 4px 12px;
   border-radius: 999px;
   background: none;
@@ -755,9 +904,18 @@ main > .about {
   list-style: none;
 }
 
+.episode-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--soft);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
 .episode {
   display: grid;
-  grid-template-columns: min(240px, 34%) 1fr;
+  grid-template-columns: min(240px, 34%) 1fr auto;
   gap: 20px;
   align-items: center;
   width: 100%;
@@ -779,11 +937,6 @@ main > .about {
 .episode-art {
   aspect-ratio: 16 / 9;
   border-radius: var(--radius-control);
-}
-
-.episode-art .bar {
-  position: absolute;
-  inset: auto 8px 8px;
 }
 
 .episode-text {

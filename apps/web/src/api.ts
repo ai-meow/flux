@@ -20,6 +20,7 @@ export interface MovieCard {
   /** The title drawn as an image, as on the poster. */
   hasLogo: boolean;
   progress: Progress | null;
+  liked: boolean;
 }
 
 /** Only the sources that have a score. IMDb and TMDB are out of 10, the others out of 100. */
@@ -85,6 +86,10 @@ export interface ShowCard {
   seasons: number;
   episodes: number;
   hasLogo: boolean;
+  /** Episodes this user has seen to the end, and whether any was ever played. */
+  watched: number;
+  started: boolean;
+  liked: boolean;
 }
 
 export interface Episode {
@@ -243,10 +248,26 @@ export const admin = {
   sync: () => request<void>("/admin/sync", "POST"),
 };
 
+/** One row of the home page, as the server composed it from the library. */
+export type HomeRow = { id: string; title: string } & (
+  | { kind: "movies"; items: MovieCard[] }
+  | { kind: "shows"; items: ShowCard[] }
+);
+
 export const homeQuery = queryOptions({
   queryKey: ["home"],
-  queryFn: () => get<{ continue: WatchItem[]; recentMovies: MovieCard[]; recentShows: ShowCard[] }>("/home"),
+  queryFn: () => get<{ continue: WatchItem[]; rows: HomeRow[] }>("/home"),
 });
+
+/** What a viewer says about a film or show without playing it. */
+export const marks = {
+  like: (owner: "movie" | "show", id: number, liked: boolean) =>
+    request<void>(`/${owner}s/${id}/like`, "PUT", { liked }),
+  watchVideo: (videoId: number, watched: boolean) => request<void>(`/videos/${videoId}/watched`, "PUT", { watched }),
+  /** A whole show, or one of its seasons. */
+  watchShow: (id: number, season: number | null, watched: boolean) =>
+    request<void>(`/shows/${id}/watched`, "PUT", { watched, season }),
+};
 
 export const moviesQuery = (q: string) =>
   queryOptions({

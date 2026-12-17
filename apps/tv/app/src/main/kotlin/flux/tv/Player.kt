@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -149,8 +150,8 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
     val bar = remember { FocusRequester() }
     var landOn by remember { mutableStateOf(playButton) }
 
-    val shown = scrub ?: playback.position
-    val skip = media.skips.firstOrNull { shown >= it.start && shown < it.end - 1 }?.takeIf { it.kind != "credits" || hasNext }
+    val shown = { scrub ?: playback.position }
+    val skip by remember { derivedStateOf { shown().let { at -> media.skips.firstOrNull { at >= it.start && at < it.end - 1 }?.takeIf { it.kind != "credits" || hasNext } } } }
 
     val nudge = { seconds: Double -> scrub = ((scrub ?: playback.position) + seconds).coerceIn(0.0, playback.duration) }
     // Presses add up; the seek happens once the remote rests.
@@ -170,7 +171,9 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
             controls = false
         }
     }
-    BackHandler(panel != null || (controls && playback.playing)) {
+    // Back puts the controls away while the film plays; whenever it is paused,
+    // still loading or stuck, Back leaves the player at the first press.
+    BackHandler(panel != null || (controls && playback.playing && !playback.waiting)) {
         if (panel != null) panel = null else controls = false
     }
 
@@ -191,8 +194,8 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> when {
                         skip == null -> playback.toggle().also { reveal(playButton) }
-                        skip.kind == "credits" -> onNext()
-                        else -> playback.seek(skip.end)
+                        skip?.kind == "credits" -> onNext()
+                        else -> skip?.let { playback.seek(it.end) }
                     }
                     Key.DirectionLeft -> nudge(-10.0).also { reveal(bar) }
                     Key.DirectionRight -> nudge(10.0).also { reveal(bar) }
@@ -215,7 +218,7 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
         )
         if (playback.waiting) Waiting()
 
-        Subtitles(textAt(mainCues, playback.position), textAt(secondCues, playback.position), user.subtitleSize, raised = controls)
+        Subtitles({ textAt(mainCues, playback.position) }, { textAt(secondCues, playback.position) }, user.subtitleSize, raised = controls)
 
         AnimatedVisibility(skip != null && !controls && panel == null, Modifier.align(Alignment.BottomEnd).padding(end = Edge, bottom = 56.dp), fadeIn(), fadeOut()) {
             Row(
@@ -251,7 +254,7 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
                         if (media.audio.size > 1) Action("Audio", { panel = Panel.Audio }, icon = Icons.AudioLines)
                         if (hasNext) Action("Next episode", onNext, icon = Icons.SkipForward)
                         Spacer(Modifier.weight(1f))
-                        Label("${clock(shown)}  /  ${clock(playback.duration)}", style = Type.Small, color = Tokens.Soft)
+                        Clock(shown, playback.duration)
                     }
                 }
             }
@@ -301,10 +304,10 @@ private fun cuesOf(videoId: Long, track: String?) = LocalApp.current.let { app -
 
 /** Where the film is. With the focus on it, left and right move through the film. */
 @Composable
-private fun TimeBar(position: Double, duration: Double, modifier: Modifier, onPress: () -> Unit, nudge: (Double) -> Unit) {
+private fun TimeBar(position: () -> Double, duration: Double, modifier: Modifier, onPress: () -> Unit, nudge: (Double) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val fraction = if (duration > 0) (position / duration).toFloat().coerceIn(0f, 1f) else 0f
+    val fraction = if (duration > 0) (position() / duration).toFloat().coerceIn(0f, 1f) else 0f
     Box(
         modifier
             .fillMaxWidth()
@@ -337,7 +340,15 @@ private fun TimeBar(position: Double, duration: Double, modifier: Modifier, onPr
 }
 
 @Composable
-private fun Subtitles(main: String, second: String, size: String, raised: Boolean) {
+private fun Clock(position: () -> Double, duration: Double) {
+    Label("${clock(position())}  /  ${clock(duration)}", style = Type.Small, color = Tokens.Soft)
+}
+
+@Composable
+private fun Subtitles(mainAt: () -> String, secondAt: () -> String, size: String, raised: Boolean) {
+    // Read here, and only passed on when the words change: the clock ticks far more often than the lines.
+    val main by remember(mainAt) { derivedStateOf(mainAt) }
+    val second by remember(secondAt) { derivedStateOf(secondAt) }
     if (main.isEmpty() && second.isEmpty()) return
     val scale = when (size) {
         "S" -> 0.8f

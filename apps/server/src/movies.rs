@@ -16,7 +16,8 @@ use crate::{
 
 pub const CARD: &str = "SELECT m.id, m.video_id, m.title, m.year, m.runtime_min, m.genres, m.ratings, m.added_at,
                                m.logo_url IS NOT NULL AS has_logo, v.resolution, v.audio_codec, v.audio_channels,
-                               p.position_s, p.duration_s, p.updated_at
+                               p.position_s, p.duration_s, p.updated_at,
+                               EXISTS (SELECT 1 FROM likes l WHERE l.user_id = :user AND l.kind = 'movie' AND l.item_id = m.id) AS liked
                         FROM movies m JOIN videos v ON v.id = m.video_id
                         LEFT JOIN progress p ON p.video_id = m.video_id AND p.user_id = :user";
 
@@ -34,6 +35,7 @@ pub fn card(row: &Row) -> rusqlite::Result<Value> {
         "ratings": parsed(row, "ratings")?,
         "hasLogo": row.get::<_, bool>("has_logo")?,
         "progress": progress(row)?,
+        "liked": row.get::<_, bool>("liked")?,
     }))
 }
 
@@ -65,7 +67,7 @@ pub async fn detail(
             let text = |r: &Row, column: &str| r.get::<_, Option<String>>(column);
             let found = conn.query_row(
                 &format!(
-                    "SELECT m.*, c.resolution, c.audio_codec, c.audio_channels, c.position_s, c.duration_s, c.has_logo
+                    "SELECT m.*, c.resolution, c.audio_codec, c.audio_channels, c.position_s, c.duration_s, c.has_logo, c.liked
                      FROM ({CARD}) c JOIN movies m USING (id) WHERE c.id = :id"
                 ),
                 named_params! { ":id": id, ":user": user.id },

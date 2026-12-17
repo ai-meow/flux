@@ -1,6 +1,9 @@
 package flux.tv
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,35 +16,55 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
 
 /** Kept clear of the screen's edges, which some televisions cut off. */
 val Edge = 48.dp
 
-private enum class Tab(val title: String) { Home("Home"), Films("Films"), Shows("Shows") }
+private const val COLUMNS = 7
 
-/** The way in: what to resume and what is new, then the whole library by kind. */
+private enum class Tab(val title: String) { Home("Home"), Films("Films"), Shows("Shows"), Search("Search"), Settings("Settings") }
+
+/** The way in: what to resume and what is new, the whole library by kind, and a search. */
 @Composable
-fun Browse(user: User, open: (Screen) -> Unit, signOut: () -> Unit) {
+fun Browse(account: Account, open: (Screen) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -50,18 +73,24 @@ fun Browse(user: User, open: (Screen) -> Unit, signOut: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Label("Flux", Modifier.padding(end = 18.dp), style = Type.Heading, color = Tokens.Accent)
-            Tab.entries.forEach { Action(it.title, { tab = it }, selected = it == tab) }
-            Spacer(Modifier.weight(1f))
-            Label(user.name, style = Type.Small, color = Tokens.Muted)
-            Action("Sign out", signOut)
-        }
-        when (tab) {
-            Tab.Home -> Loaded("home", { it.home() }) { HomeRows(it, open) }
-            Tab.Films -> Loaded("movies", { it.movies() }) { films ->
-                PosterGrid(films, { it.id }) { film -> Poster("movie", film.id, film.title, film.progress, "film/${film.id}", films.first() == film) { open(Screen.Film(film.id)) } }
+            Tab.entries.forEach {
+                if (it == Tab.Settings) Spacer(Modifier.weight(1f))
+                val icon = when (it) {
+                    Tab.Search -> Icons.Search
+                    Tab.Settings -> Icons.Settings
+                    else -> null
+                }
+                Action(it.title, { tab = it }, icon = icon, selected = it == tab)
             }
-            Tab.Shows -> Loaded("shows", { it.shows() }) { shows ->
-                PosterGrid(shows, { it.id }) { show -> Poster("show", show.id, show.title, null, "show/${show.id}", shows.first() == show) { open(Screen.Series(show.id)) } }
+        }
+        // Each tab remembers its own place for the remote.
+        CompositionLocalProvider(LocalScreen provides "${LocalScreen.current}/$tab") {
+            when (tab) {
+                Tab.Home -> Loaded("home", { it.home() }) { HomeRows(it, open) }
+                Tab.Films -> Loaded("movies", { it.movies() }) { films -> PosterGrid(films, emptyList(), open) }
+                Tab.Shows -> Loaded("shows", { it.shows() }) { shows -> PosterGrid(emptyList(), shows, open) }
+                Tab.Search -> Search(open)
+                Tab.Settings -> Settings(account)
             }
         }
     }
@@ -87,16 +116,13 @@ private fun HomeRows(home: Home, open: (Screen) -> Unit) {
             }
         }
     }
-    val firstRow = when {
-        home.resume.isNotEmpty() -> "resume"
-        home.movies.isNotEmpty() -> "movies"
-        else -> "shows"
-    }
+    // The remote starts on the first card of the first row.
+    val firstRow = if (home.resume.isNotEmpty()) "resume" else home.rows.firstOrNull()?.id
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         if (home.resume.isNotEmpty()) {
-            item("resume") {
+            item("resume", contentType = "resume") {
                 Shelf("Continue watching") {
-                    items(home.resume, key = { it.videoId }) { item ->
+                    items(home.resume, key = { it.videoId }, contentType = { "resume" }) { item ->
                         Pressable({ resume(item) }, Modifier.width(212.dp).focusKey("resume/${item.videoId}", first = home.resume.first() == item)) {
                             Column {
                                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Tokens.Panel)) {
@@ -113,25 +139,15 @@ private fun HomeRows(home: Home, open: (Screen) -> Unit) {
                 }
             }
         }
-        if (home.movies.isNotEmpty()) {
-            item("movies") {
-                Shelf("New films") {
-                    items(home.movies, key = { it.id }) { film ->
-                        Poster("movie", film.id, film.title, film.progress, "film/${film.id}", firstRow == "movies" && home.movies.first() == film, Modifier.width(120.dp)) {
-                            open(Screen.Film(film.id))
-                        }
-                    }
+        items(home.rows, key = { it.id }, contentType = { "shelf" }) { row ->
+            val leads = row.id == firstRow
+            Shelf(row.title) {
+                // The row's name is part of each key: the same film can sit in two rows.
+                items(row.films, key = { it.id }, contentType = { "poster" }) { film ->
+                    FilmPoster(film, leads && row.films.first() == film, Modifier.width(120.dp), open, row.id)
                 }
-            }
-        }
-        if (home.shows.isNotEmpty()) {
-            item("shows") {
-                Shelf("New shows") {
-                    items(home.shows, key = { it.id }) { show ->
-                        Poster("show", show.id, show.title, null, "show/${show.id}", firstRow == "shows" && home.shows.first() == show, Modifier.width(120.dp)) {
-                            open(Screen.Series(show.id))
-                        }
-                    }
+                items(row.shows, key = { it.id }, contentType = { "poster" }) { show ->
+                    ShowPoster(show, leads && row.shows.first() == show, Modifier.width(120.dp), open, row.id)
                 }
             }
         }
@@ -140,7 +156,7 @@ private fun HomeRows(home: Home, open: (Screen) -> Unit) {
 
 /** A titled row that scrolls sideways. */
 @Composable
-private fun Shelf(title: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun Shelf(title: String, content: LazyListScope.() -> Unit) {
     Column {
         Label(title, Modifier.padding(horizontal = Edge), style = Type.Heading)
         // The padding leaves room for the focused card to grow without being cut.
@@ -148,38 +164,129 @@ private fun Shelf(title: String, content: androidx.compose.foundation.lazy.LazyL
     }
 }
 
+/**
+ * Films then shows, as a wall of posters. Right at the end of a row goes on to
+ * the start of the next one, and left at its start back to the end of the one
+ * before, so the wall reads like a page.
+ */
 @Composable
-private fun <T> PosterGrid(all: List<T>, id: (T) -> Long, card: @Composable (T) -> Unit) {
+private fun PosterGrid(films: List<MovieCard>, shows: List<ShowCard>, open: (Screen) -> Unit, modifier: Modifier = Modifier) {
+    val focus = LocalFocusManager.current
+    val last = films.size + shows.size - 1
+    val wrap = { index: Int ->
+        Modifier.onPreviewKeyEvent { event ->
+            when {
+                event.type != KeyEventType.KeyDown -> false
+                event.key == Key.DirectionRight && index % COLUMNS == COLUMNS - 1 && index < last -> focus.moveFocus(FocusDirection.Next)
+                event.key == Key.DirectionLeft && index % COLUMNS == 0 && index > 0 -> focus.moveFocus(FocusDirection.Previous)
+                else -> false
+            }
+        }
+    }
     LazyVerticalGrid(
-        GridCells.Fixed(7),
-        Modifier.fillMaxSize(),
+        GridCells.Fixed(COLUMNS),
+        modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Edge, end = Edge, top = 16.dp, bottom = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        items(all, key = id) { card(it) }
+        itemsIndexed(films, key = { _, film -> "film/${film.id}" }, contentType = { _, _ -> "poster" }) { index, film ->
+            FilmPoster(film, index == 0, wrap(index), open)
+        }
+        itemsIndexed(shows, key = { _, show -> "show/${show.id}" }, contentType = { _, _ -> "poster" }) { index, show ->
+            ShowPoster(show, films.isEmpty() && index == 0, wrap(films.size + index), open)
+        }
     }
 }
 
-/** A film or show as its poster. The title sits under the picture for when there is none. */
 @Composable
-fun Poster(
-    owner: String,
-    id: Long,
-    title: String,
-    progress: Progress?,
-    focusKey: String,
-    first: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
+private fun FilmPoster(film: MovieCard, first: Boolean, modifier: Modifier, open: (Screen) -> Unit, row: String = "") {
+    Poster("movie", film.id, film.title, film.seen, film.liked, first, modifier, row) { open(Screen.Film(film.id)) }
+}
+
+@Composable
+private fun ShowPoster(show: ShowCard, first: Boolean, modifier: Modifier, open: (Screen) -> Unit, row: String = "") {
+    Poster("show", show.id, show.title, show.seen, show.liked, first, modifier, row) { open(Screen.Series(show.id)) }
+}
+
+/** A film or show as its poster, with where the viewer stands in its corners. */
+@Composable
+private fun Poster(owner: String, id: Long, title: String, seen: Seen?, liked: Boolean, first: Boolean, modifier: Modifier, row: String, onClick: () -> Unit) {
     val app = LocalApp.current
-    Pressable(onClick, modifier.focusKey(focusKey, first), RoundedCornerShape(Tokens.RadiusControl)) {
+    // The title is only set in type when there is no picture to carry it.
+    var bare by remember { mutableStateOf(false) }
+    Pressable(onClick, modifier.focusKey("$row/$owner/$id", first), Tokens.RadiusControl) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).background(Tokens.Panel)) {
-            Label(title, Modifier.align(Alignment.Center).padding(10.dp), style = Type.Small.copy(textAlign = TextAlign.Center), color = Tokens.Muted, lines = 4)
-            AsyncImage(app.session.artwork(owner, id, "poster"), title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            ProgressLine(progress)
+            if (bare) Label(title, Modifier.align(Alignment.Center).padding(10.dp), style = Type.Small.copy(textAlign = TextAlign.Center), color = Tokens.Muted, lines = 4)
+            AsyncImage(app.session.artwork(owner, id, "poster"), title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { bare = true })
+            Marks(seen, liked)
         }
+    }
+}
+
+/** One box for titles, people and genres; the answers come as it is typed. */
+@Composable
+private fun Search(open: (Screen) -> Unit) {
+    val app = LocalApp.current
+    val typed = rememberTextFieldState()
+    var found by remember { mutableStateOf<Pair<List<MovieCard>, List<ShowCard>>?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val asked = typed.text.toString().trim()
+    LaunchedEffect(asked) {
+        if (asked.length < 2) {
+            found = null
+            return@LaunchedEffect
+        }
+        // Wait for a pause in the typing: every letter on a remote takes a moment.
+        delay(350)
+        try {
+            found = app.session.search(asked)
+            problem = null
+        } catch (e: IOException) {
+            problem = e.message ?: "No answer from the server"
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        val interaction = remember { MutableInteractionSource() }
+        val focused by interaction.collectIsFocusedAsState()
+        val shape = RoundedCornerShape(Tokens.RadiusControl)
+        Row(Modifier.padding(horizontal = Edge).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                state = typed,
+                modifier = Modifier
+                    .width(420.dp)
+                    .background(Tokens.Panel, shape)
+                    .border(2.dp, if (focused) Tokens.Accent else Tokens.LineStrong, shape)
+                    .padding(horizontal = 16.dp, vertical = 11.dp)
+                    .focusKey("field", first = true),
+                textStyle = Type.Heading.copy(color = Tokens.Text),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                cursorBrush = SolidColor(Tokens.Accent),
+                interactionSource = interaction,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+                decorator = { field ->
+                    Box {
+                        if (typed.text.isEmpty()) Label("A title, an actor, a genre", style = Type.Heading, color = Tokens.Muted, lines = 1)
+                        field()
+                    }
+                },
+            )
+            val answer = found
+            Label(
+                when {
+                    problem != null -> problem.orEmpty()
+                    answer == null -> ""
+                    answer.first.isEmpty() && answer.second.isEmpty() -> "Nothing matches “$asked”"
+                    else -> listOfNotNull(
+                        answer.first.size.takeIf { it > 0 }?.let { if (it == 1) "1 film" else "$it films" },
+                        answer.second.size.takeIf { it > 0 }?.let { if (it == 1) "1 show" else "$it shows" },
+                    ).joinToString(" · ")
+                },
+                color = if (problem != null) Tokens.Danger else Tokens.Muted,
+            )
+        }
+        found?.let { (films, shows) -> PosterGrid(films, shows, open) }
     }
 }
 
