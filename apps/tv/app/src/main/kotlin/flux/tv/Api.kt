@@ -39,6 +39,13 @@ class Session(context: Context) {
             stored.edit { putString("session", value) }
         }
 
+    /** The letters of the search keyboard: "azerty", "qwerty", or nothing to follow the television's language. */
+    var keyboard: String? = stored.getString("keyboard", null)
+        set(value) {
+            field = value
+            stored.edit { putString("keyboard", value) }
+        }
+
     /** The last signed-in user as the server described them, so the app can open before it has asked again. */
     var remembered: User? = stored.getString("user", null)?.let(::rememberedUser)
         private set
@@ -349,6 +356,13 @@ suspend fun Session.show(id: Long) = read("/shows/$id") { show(JSONObject(it)) }
 suspend fun Session.search(typed: String): Pair<List<MovieCard>, List<ShowCard>> {
     val q = URLEncoder.encode(typed, "UTF-8")
     return read("/movies?q=$q", ::movies) to read("/shows?q=$q", ::shows)
+}
+
+/** Names from the library that finish what was typed. An older server has none to offer. */
+suspend fun Session.suggest(typed: String): List<String> = try {
+    read("/suggest?q=${URLEncoder.encode(typed, "UTF-8")}") { text -> JSONArray(text).let { names -> List(names.length(), names::getString) } }
+} catch (_: IOException) {
+    emptyList()
 }
 
 suspend fun Session.like(owner: String, id: Long, liked: Boolean) {

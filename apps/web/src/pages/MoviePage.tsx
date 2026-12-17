@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, Heart } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { imageUrl, type Movie, marks, mediaQuery, movieQuery, personImageUrl } from "../api";
-import { Back, Title, Toggle } from "../components";
-import { audio, langName, quality, runtime, seenOf } from "../format";
+import { Back, Ends, Title, Toggle } from "../components";
+import { audio, endsAt, langName, quality, runtime, seenOf } from "../format";
 import { usePlayer } from "../player/context";
 
 const CREW_LABELS: Record<string, string> = {
@@ -52,6 +52,7 @@ export function MoviePage() {
               onClick={() => player.play([{ videoId: movie.videoId, title: movie.title }])}
             >
               {resumable ? "Resume" : "Play"}
+              <Ends at={endsAt(movie.runtime, resumable ? movie.progress : null)} />
             </button>
             {movie.trailer && (
               <a

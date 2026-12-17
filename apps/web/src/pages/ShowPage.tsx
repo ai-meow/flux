@@ -3,8 +3,8 @@ import { Check, Heart } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { type Episode, imageUrl, marks, showQuery, stillUrl } from "../api";
-import { Back, episodeQueue, Ring, seasonCount, Title, Toggle } from "../components";
-import { episodeLabel, runtime, seenOf, seenOfMany, timeLeft } from "../format";
+import { Back, Ends, episodeQueue, Ring, seasonCount, Title, Toggle } from "../components";
+import { endsAt, episodeLabel, runtime, seenOf, seenOfMany, timeLeft } from "../format";
 import { usePlayer } from "../player/context";
 
 const watched = (e: Episode) => seenOf(e.progress)?.done ?? false;
@@ -45,6 +45,7 @@ export function ShowPage() {
             {upNext && (
               <button type="button" className="button button-primary" onClick={() => play(upNext)}>
                 {upNext.progress && !watched(upNext) ? "Resume" : "Play"} {episodeLabel({ ...upNext, title: null })}
+                <Ends at={endsAt(upNext.runtime ?? show.runtime, watched(upNext) ? null : upNext.progress)} />
               </button>
             )}
             <Toggle

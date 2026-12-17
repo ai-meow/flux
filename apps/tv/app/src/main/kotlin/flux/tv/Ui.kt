@@ -25,6 +25,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -57,6 +59,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.delay
 
 // --- Type -----------------------------------------------------------------------
 
@@ -114,6 +119,8 @@ object Icons {
     val HeartFilled = icon(HEART, filled = true)
     val Search = icon("M21 21l-4.34-4.34 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0z")
     val Settings = icon("M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z")
+    val Mic = icon("M12 19v3 M19 10v2a7 7 0 0 1-14 0v-2 M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z")
+    val Delete = icon("M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z M12 9l6 6 M18 9l-6 6")
     val RotateCcw = icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5")
 }
 
@@ -220,6 +227,36 @@ fun Action(
         Label(text, style = Type.Title, color = ink, lines = 1)
         trailing?.invoke(ink)
     }
+}
+
+// --- The time ---------------------------------------------------------------------
+
+/** Now, turning over with the minute. */
+@Composable
+fun rememberNow(): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000 - System.currentTimeMillis() % 60_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+/** "21:07", written the way the television's language writes it. */
+fun hour(millis: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(millis))
+
+/** When a film or episode would be over if it started now, from what is left of it: "ends 23:12". */
+fun endsAt(now: Long, minutes: Int?, left: Progress? = null): String? {
+    val seconds = left?.let { it.duration - it.position } ?: minutes?.takeIf { it > 0 }?.let { it * 60.0 } ?: return null
+    return "ends ${hour(now + (seconds * 1000).toLong())}"
+}
+
+/** The time of day, for the corner of a menu. */
+@Composable
+fun TimeOfDay(modifier: Modifier = Modifier) {
+    Label(hour(rememberNow()), modifier, style = Type.Title, color = Tokens.Soft, lines = 1)
 }
 
 // --- Seen and liked -------------------------------------------------------------

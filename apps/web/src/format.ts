@@ -38,6 +38,14 @@ export function clock(seconds: number): string {
   return h ? `${h}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
 }
 
+/** When a film or episode would be over if it started now, from what is left of it: "ends 23:12". */
+export function endsAt(minutes: number | null, left?: { position: number; duration: number } | null): string | null {
+  const seconds = left ? left.duration - left.position : (minutes ?? 0) * 60;
+  if (seconds <= 0) return null;
+  const end = new Date(Date.now() + seconds * 1000);
+  return `ends ${end.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+}
+
 export function timeLeft(p: { position: number; duration: number }): string {
   return `${runtime(Math.max(1, Math.round((p.duration - p.position) / 60)))} left`;
 }

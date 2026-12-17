@@ -70,6 +70,20 @@ fun Settings(account: Account) {
         item("television") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Label("This television", style = Type.Heading)
+                var keyboard by remember { mutableStateOf(app.session.keyboard) }
+                Line("Keyboard") {
+                    listOf(null to "As the television's language", "azerty" to "AZERTY", "qwerty" to "QWERTY").forEach { (layout, name) ->
+                        Action(
+                            name,
+                            {
+                                keyboard = layout
+                                app.session.keyboard = layout
+                            },
+                            Modifier.focusKey("keyboard/$layout"),
+                            selected = keyboard == layout,
+                        )
+                    }
+                }
                 Label("Signed in as ${user.name} on ${app.session.server.orEmpty()} · Flux ${BuildConfig.VERSION_NAME}", color = Tokens.Muted, style = Type.Small)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Action("Sign out", account.signOut, Modifier.focusKey("sign-out"))
