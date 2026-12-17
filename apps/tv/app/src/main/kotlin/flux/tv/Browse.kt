@@ -133,20 +133,25 @@ private fun HomeRows(home: Home, open: (Screen) -> Unit) {
     }
     // The remote starts on the first card of the first row.
     val firstRow = if (home.resume.isNotEmpty()) "resume" else home.rows.firstOrNull()?.id
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (home.resume.isNotEmpty()) {
             item("resume", contentType = "resume") {
                 Shelf("Continue watching") {
                     items(home.resume, key = { it.videoId }, contentType = { "resume" }) { item ->
-                        Pressable({ resume(item) }, Modifier.width(212.dp).focusKey("resume/${item.videoId}", first = home.resume.first() == item)) {
-                            Column {
-                                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Tokens.Panel)) {
+                        Pressable({ resume(item) }, Modifier.width(478.dp).focusKey("resume/${item.videoId}", first = home.resume.first() == item), lift = 1.025f) {
+                            Row(Modifier.fillMaxWidth().background(Tokens.Panel), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.width(174.dp).height(96.dp)) {
                                     AsyncImage(app.session.server + item.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     ProgressLine(item.progress)
                                 }
-                                Column(Modifier.fillMaxWidth().background(Tokens.Panel).padding(horizontal = 12.dp, vertical = 9.dp)) {
-                                    Label(item.title, style = Type.Title, lines = 1)
+                                Column(Modifier.padding(horizontal = 16.dp)) {
+                                    Label(item.title, style = Type.Heading, lines = 1)
                                     Label(item.detail, style = Type.Small, color = Tokens.Muted, lines = 1)
+                                    Row(Modifier.padding(top = 5.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                                        Icon(Icons.Play, Tokens.Accent, 16.dp)
+                                        val action = if (item.progress != null) "Resume" else if (item.movie) "Play" else "Play next episode"
+                                        Label(action, style = Type.Title, color = Tokens.Accent)
+                                    }
                                 }
                             }
                         }
@@ -159,10 +164,10 @@ private fun HomeRows(home: Home, open: (Screen) -> Unit) {
             Shelf(row.title) {
                 // The row's name is part of each key: the same film can sit in two rows.
                 items(row.films, key = { it.id }, contentType = { "poster" }) { film ->
-                    FilmPoster(film, leads && row.films.first() == film, Modifier.width(120.dp), open, row.id)
+                    FilmPoster(film, leads && row.films.first() == film, Modifier.width(111.dp), open, row.id)
                 }
                 items(row.shows, key = { it.id }, contentType = { "poster" }) { show ->
-                    ShowPoster(show, leads && row.shows.first() == show, Modifier.width(120.dp), open, row.id)
+                    ShowPoster(show, leads && row.shows.first() == show, Modifier.width(111.dp), open, row.id)
                 }
             }
         }
