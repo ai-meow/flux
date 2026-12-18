@@ -46,6 +46,8 @@ export interface AudioTrack {
   title: string | null;
   codec: string;
   channels: number | null;
+  /** The language heard, as two letters: the film's own when the track does not say. */
+  spoken: string | null;
 }
 
 export interface SubtitleTrack {
@@ -132,6 +134,8 @@ export interface WatchItem {
 export interface Media {
   playback: { mode: "direct" | "remux"; reason: string | null; duration: number };
   audio: AudioTrack[];
+  /** The track in the film's own language, the first one when none says it is. */
+  audioDefault: number;
   subtitles: SubtitleTrack[];
   /** Stretches the file itself marks as recap, intro or credits. */
   skips: { kind: "recap" | "intro" | "credits"; start: number; end: number }[];

@@ -17,8 +17,9 @@ use tokio::sync::Semaphore;
 use crate::{
     api::serve_file,
     auth::User,
+    cuts,
     error::{ApiResult, AppError},
-    media, subtitles, State,
+    hls, lang, media, subtitles, State,
 };
 
 /// Where a video's file is, plus its cached ffprobe output (probed on first use).
@@ -78,11 +79,26 @@ pub async fn media(
     } else {
         0.0
     };
-    let audio = json!(media::audio_tracks(&probe));
+    // The film's own language is what plays, whatever the file puts first.
+    let original = state
+        .db
+        .call(move |conn| {
+            conn.query_row(
+                "SELECT COALESCE((SELECT original_language FROM movies WHERE video_id = ?1),
+                                 (SELECT s.original_language FROM episodes e JOIN shows s ON s.id = e.show_id
+                                  WHERE e.video_id = ?1))",
+                [id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+        })
+        .await?;
+    let audio = media::audio_tracks(&probe, original.as_deref().and_then(lang::code));
+    let original_track = audio.iter().position(|track| track.original).unwrap_or(0);
     let skips = json!(media::skips(&probe));
     let subtitles = tokio::task::spawn_blocking(move || subtitles::tracks(&path, &probe)).await?;
     Ok(Json(
-        json!({ "playback": playback, "audio": audio, "subtitles": subtitles, "skips": skips, "resumeAt": resume_at }),
+        json!({ "playback": playback, "audio": audio, "audioDefault": original_track, "subtitles": subtitles,
+                "skips": skips, "resumeAt": resume_at }),
     ))
 }
 
@@ -114,6 +130,76 @@ pub async fn remux(
         body,
     )
         .into_response())
+}
+
+/// A film as HLS, for a browser that cannot open the file itself: `index.m3u8`, which lists
+/// the segments, `init.mp4`, their common header, and `<n>.m4s`. `sound` is the audio track,
+/// followed by `k` when the player can decode it as it is.
+pub async fn hls(
+    AxumState(state): AxumState<State>,
+    Extension(user): Extension<User>,
+    Path((id, sound, file)): Path<(i64, String, String)>,
+    req: Request,
+) -> ApiResult<Response> {
+    let keep_audio = sound.ends_with('k');
+    let audio: usize = sound.trim_end_matches('k').parse().map_err(|_| AppError::NotFound)?;
+    let (path, probe) = located(&state, id).await?;
+    let codec = |kind, n| media::codec(&probe, kind, n);
+    let sound = codec("audio", audio).ok_or(AppError::NotFound)?;
+    let cuts = cuts(&state, id, &path).await?;
+    if file == "index.m3u8" {
+        let duration = media::playback(&path, &probe).duration;
+        let headers = [
+            (header::CONTENT_TYPE, "application/vnd.apple.mpegurl"),
+            (header::CACHE_CONTROL, "no-store"),
+        ];
+        return Ok((headers, hls::playlist(&cuts, duration)).into_response());
+    }
+    let segment = match file.strip_suffix(".m4s") {
+        Some(n) => Some(
+            n.parse::<usize>()
+                .ok()
+                .filter(|n| *n < cuts.len())
+                .ok_or(AppError::NotFound)?,
+        ),
+        None if file == "init.mp4" => None,
+        None => return Err(AppError::NotFound),
+    };
+    let source = hls::Source {
+        video: id,
+        keep_audio: keep_audio && media::MP4_AUDIO.contains(&sound),
+        hevc: codec("video", 0) == Some("hevc"),
+        path,
+        audio,
+        cuts,
+    };
+    let made = state.hls.run(user.id, source).file(segment).await?;
+    serve_file(&made, req, "no-store").await
+}
+
+/// Where a video can be cut into segments, worked out on first use and kept.
+async fn cuts(state: &State, id: i64, path: &std::path::Path) -> ApiResult<std::sync::Arc<Vec<f64>>> {
+    let kept = state
+        .db
+        .call(move |conn| {
+            conn.query_row("SELECT cuts FROM videos WHERE id = ?1", [id], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+        })
+        .await?;
+    if let Some(cuts) = kept
+        .and_then(|cuts| serde_json::from_str::<Vec<f64>>(&cuts).ok())
+        .filter(|cuts| !cuts.is_empty())
+    {
+        return Ok(cuts.into());
+    }
+    let cuts = cuts::of(path).await?;
+    let stored = serde_json::to_string(&cuts)?;
+    state
+        .db
+        .call(move |conn| conn.execute("UPDATE videos SET cuts = ?1 WHERE id = ?2", (stored, id)))
+        .await?;
+    Ok(cuts.into())
 }
 
 #[derive(Deserialize)]

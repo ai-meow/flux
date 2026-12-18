@@ -3,9 +3,12 @@ mod api;
 mod auth;
 mod config;
 mod connect;
+mod cuts;
 mod db;
 mod error;
+mod hls;
 mod home;
+mod lang;
 mod library;
 mod marks;
 mod media;
@@ -37,6 +40,7 @@ pub struct AppState {
     pub sync_now: Notify,
     /// Stills are cut one at a time: the server is a small machine.
     pub stills: tokio::sync::Semaphore,
+    pub hls: hls::Hls,
     settings: RwLock<Settings>,
 }
 
@@ -77,6 +81,7 @@ async fn main() -> anyhow::Result<()> {
         devices: connect::Devices::default(),
         sync_now: Notify::new(),
         stills: tokio::sync::Semaphore::new(1),
+        hls: hls::Hls::new(),
         settings: RwLock::new(settings),
     });
 

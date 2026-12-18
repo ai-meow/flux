@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 
 use crate::{
     library::{arr_get, image, non_empty, upsert_video, ArrFile, ArrImage},
+    radarr::Named,
     State,
 };
 
@@ -23,6 +24,7 @@ struct Series {
     certification: Option<String>,
     network: Option<String>,
     status: Option<String>,
+    original_language: Option<Named>,
     #[serde(default)]
     genres: Vec<String>,
     #[serde(default)]
@@ -111,14 +113,15 @@ pub async fn sync_shows(state: &State) -> anyhow::Result<(usize, usize)> {
             for (show, episodes) in &shows {
                 tx.execute(
                     "INSERT INTO shows (id, tvdb_id, imdb_id, title, sort_title, year, overview, runtime_min, certification,
-                                        network, status, genres, rating, added_at, poster_url, backdrop_url, logo_url)
+                                        network, status, genres, rating, added_at, poster_url, backdrop_url, logo_url,
+                                        original_language)
                      VALUES (:id, :tvdb, :imdb, :title, :sort, :year, :overview, :runtime, :certification,
-                             :network, :status, :genres, :rating, :added, :poster, :backdrop, :logo)
+                             :network, :status, :genres, :rating, :added, :poster, :backdrop, :logo, :language)
                      ON CONFLICT(id) DO UPDATE SET
                         tvdb_id=:tvdb, imdb_id=:imdb, title=:title, sort_title=:sort, year=:year, overview=:overview,
                         runtime_min=:runtime, certification=:certification, network=:network, status=:status,
                         genres=:genres, rating=:rating, added_at=:added, poster_url=:poster, backdrop_url=:backdrop,
-                        logo_url=:logo",
+                        logo_url=:logo, original_language=:language",
                     named_params! {
                         ":id": show.id,
                         ":tvdb": show.tvdb_id,
@@ -131,6 +134,7 @@ pub async fn sync_shows(state: &State) -> anyhow::Result<(usize, usize)> {
                         ":certification": non_empty(&show.certification),
                         ":network": non_empty(&show.network),
                         ":status": non_empty(&show.status),
+                        ":language": show.original_language.as_ref().map(|l| l.name.as_str()),
                         ":genres": json!(show.genres).to_string(),
                         ":rating": show.ratings["value"].as_f64().filter(|v| *v > 0.0),
                         ":added": show.added,

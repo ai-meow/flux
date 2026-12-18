@@ -72,6 +72,7 @@ pub fn router(state: State) -> Router {
         .route("/videos/{id}/media", get(playback::media))
         .route("/videos/{id}/stream", get(playback::stream))
         .route("/videos/{id}/remux", get(playback::remux))
+        .route("/videos/{id}/hls/{sound}/{file}", get(playback::hls))
         .route("/videos/{id}/still", get(playback::still))
         .route("/videos/{id}/subtitles/{track}", get(playback::subtitle_cues))
         .route("/videos/{id}/progress", put(playback::save_progress))
@@ -139,7 +140,8 @@ fn compressible() -> impl Predicate {
 
 /// Only this origin may run scripts or load media. Inline styles stay allowed:
 /// the picture-in-picture window receives the page's styles as inline sheets.
-const CSP: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+const CSP: &str =
+    "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; \
                    frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 // --- Shared by the page modules -------------------------------------------------

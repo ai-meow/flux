@@ -14,6 +14,8 @@ use serde_json::Value;
 use tokio::process::{Child, ChildStdout, Command};
 use tokio_util::io::ReaderStream;
 
+use crate::lang;
+
 pub async fn probe(path: &Path) -> anyhow::Result<Value> {
     let out = Command::new("ffprobe")
         .args(["-v", "error", "-print_format", "json"])
@@ -37,19 +39,38 @@ pub struct AudioTrack {
     pub title: Option<String>,
     pub codec: String,
     pub channels: Option<u64>,
+    /// The language heard, as two letters. A track that does not say is taken to be in the film's own.
+    pub spoken: Option<&'static str>,
+    /// The first track in the film's own language.
+    pub original: bool,
 }
 
-pub fn audio_tracks(probe: &Value) -> Vec<AudioTrack> {
-    streams(probe, "audio")
+/// `original` is the language the film was made in, as two letters.
+pub fn audio_tracks(probe: &Value, original: Option<&'static str>) -> Vec<AudioTrack> {
+    let mut tracks: Vec<AudioTrack> = streams(probe, "audio")
         .enumerate()
         .map(|(n, s)| AudioTrack {
             n,
+            spoken: s["tags"]["language"].as_str().and_then(lang::code).or(original),
+            original: false,
             lang: s["tags"]["language"].as_str().map(str::to_owned),
             title: s["tags"]["title"].as_str().map(str::to_owned),
             codec: s["codec_name"].as_str().unwrap_or_default().to_owned(),
             channels: s["channels"].as_u64(),
         })
-        .collect()
+        .collect();
+    if let Some(track) = tracks
+        .iter_mut()
+        .find(|track| original.is_some() && track.spoken == original)
+    {
+        track.original = true;
+    }
+    tracks
+}
+
+/// The codec of the `n`th stream of a kind.
+pub fn codec<'a>(probe: &'a Value, kind: &'a str, n: usize) -> Option<&'a str> {
+    streams(probe, kind).nth(n).and_then(|s| s["codec_name"].as_str())
 }
 
 fn streams<'a>(probe: &'a Value, kind: &'a str) -> impl Iterator<Item = &'a Value> {
@@ -137,13 +158,13 @@ pub fn playback(path: &Path, probe: &Value) -> Playback {
 }
 
 /// Audio that fits in MP4 as it is. Whether the player can decode it is the player's call.
-const MP4_AUDIO: [&str; 3] = ["aac", "ac3", "eac3"];
+pub const MP4_AUDIO: [&str; 3] = ["aac", "ac3", "eac3"];
 
 /// Fragmented MP4 from `start` seconds: video copied, one audio track with it.
 /// The audio becomes stereo AAC, which plays everywhere, unless the player asked for the
 /// original (`keep_audio`) and MP4 can hold it: copying costs nothing and starts sooner.
 pub fn remux(path: &Path, probe: &Value, start: f64, audio: usize, keep_audio: bool) -> anyhow::Result<RemuxStream> {
-    let codec = |kind, n| streams(probe, kind).nth(n).and_then(|s| s["codec_name"].as_str());
+    let codec = |kind, n| codec(probe, kind, n);
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-v", "error", "-nostdin", "-ss", &format!("{start:.3}"), "-i"])
         .arg(path)

@@ -169,8 +169,9 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
         return
     }
 
-    // --- Subtitles: the viewer's languages, when this file has them ---
-    val trackFor = { lang: String? -> lang?.let { media.subtitles.firstOrNull { track -> langCode(track.lang) == lang }?.id } }
+    // --- Subtitles: the viewer's languages, when this file has them, unless the film is spoken in theirs ---
+    val own = user.mainSubtitles != null && media.audio.getOrNull(media.audioDefault)?.spoken == user.mainSubtitles
+    val trackFor = { lang: String? -> lang?.takeUnless { own }?.let { media.subtitles.firstOrNull { track -> langCode(track.lang) == lang }?.id } }
     val main = remember { SubtitleLine(app.session, item.videoId, "main", trackFor(user.mainSubtitles)) }
     val second = remember { SubtitleLine(app.session, item.videoId, "second", trackFor(user.secondSubtitles)) }
     val mainCues by cuesOf(item.videoId, main.track)
