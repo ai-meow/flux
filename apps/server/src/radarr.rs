@@ -41,8 +41,8 @@ struct RadarrMovie {
 }
 
 #[derive(Deserialize)]
-struct Named {
-    name: String,
+pub struct Named {
+    pub name: String,
 }
 
 #[derive(Deserialize)]

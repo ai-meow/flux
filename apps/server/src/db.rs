@@ -6,7 +6,7 @@ use std::{
 use rusqlite::Connection;
 
 /// Applied in order; `PRAGMA user_version` records how many have run.
-const MIGRATIONS: [&str; 7] = [
+const MIGRATIONS: [&str; 8] = [
     "CREATE TABLE IF NOT EXISTS movies (
         id            INTEGER PRIMARY KEY,   -- Radarr id
         tmdb_id       INTEGER,
@@ -169,6 +169,9 @@ const MIGRATIONS: [&str; 7] = [
         PRIMARY KEY (movie_id, ord)
     );
     ALTER TABLE movies ADD COLUMN similar_synced INTEGER NOT NULL DEFAULT 0;",
+    // `cuts`: where the file can be cut into segments, as JSON.
+    "ALTER TABLE shows ADD COLUMN original_language TEXT;
+    ALTER TABLE videos ADD COLUMN cuts TEXT;",
 ];
 
 /// One connection behind a mutex: a single writer by construction.

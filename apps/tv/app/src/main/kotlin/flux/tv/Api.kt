@@ -245,7 +245,8 @@ data class Shelf(val id: String, val title: String, val films: List<MovieCard>, 
 
 data class Home(val resume: List<WatchItem>, val rows: List<Shelf>)
 
-data class AudioTrack(val lang: String?, val title: String?, val codec: String, val channels: Int?)
+/** `spoken` is the language heard, as two letters: the film's own when the track does not say. */
+data class AudioTrack(val lang: String?, val title: String?, val codec: String, val channels: Int?, val spoken: String?)
 
 data class SubtitleTrack(val id: String, val lang: String?, val title: String?)
 
@@ -254,6 +255,8 @@ data class Skip(val kind: String, val start: Double, val end: Double)
 data class Media(
     val duration: Double,
     val audio: List<AudioTrack>,
+    /** The track in the film's own language, the first one when none says it is. */
+    val audioDefault: Int,
     val subtitles: List<SubtitleTrack>,
     val skips: List<Skip>,
     val resumeAt: Double,
@@ -433,7 +436,8 @@ suspend fun Session.markShow(id: Long, season: Int?, watched: Boolean) {
 suspend fun Session.media(videoId: Long) = json("/videos/$videoId/media").let { o ->
     Media(
         duration = o.getJSONObject("playback").optDouble("duration", 0.0),
-        audio = o.optJSONArray("audio").each { AudioTrack(it.text("lang"), it.text("title"), it.optString("codec"), it.int("channels")) },
+        audio = o.optJSONArray("audio").each { AudioTrack(it.text("lang"), it.text("title"), it.optString("codec"), it.int("channels"), it.text("spoken")) },
+        audioDefault = o.optInt("audioDefault", 0),
         subtitles = o.optJSONArray("subtitles").each { if (it.optBoolean("text")) SubtitleTrack(it.getString("id"), it.text("lang"), it.text("title")) else null }
             .filterNotNull(),
         skips = o.optJSONArray("skips").each { Skip(it.getString("kind"), it.getDouble("start"), it.getDouble("end")) },

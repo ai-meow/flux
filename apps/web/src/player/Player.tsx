@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type Hls from "hls.js";
 import {
   AudioLines,
   Captions,
@@ -77,13 +78,10 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const video = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const { videoId } = item;
-  const { duration, mode: playMode } = media.playback;
-  const remux = playMode === "remux";
+  const { duration } = media.playback;
   const [resumeAt] = useState(media.resumeAt);
-  // A remuxed stream cannot be seeked: each seek asks the server for a new stream
-  // starting at `base`, and the video's clock is `base` plus the stream's own clock.
-  const [base, setBase] = useState(remux ? resumeAt : 0);
-  const [audio, setAudio] = useState(0);
+  // The film's own language plays, whatever the file puts first.
+  const [audio, setAudio] = useState(media.audioDefault);
   const [time, setTime] = useState(resumeAt);
   const [paused, setPaused] = useState(false);
   const [waiting, setWaiting] = useState(true);
@@ -93,23 +91,70 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const [sound, setSound] = useState(loadSound);
   const [fullscreen, setFullscreen] = useState(false);
 
-  // Audio this browser can decode is sent as it is; the rest becomes stereo AAC on the way.
-  // A browser can be wrong about what it decodes: after an error the stream is asked again as AAC.
+  // A file the browser opens as it is plays with its first audio track. Anything else comes
+  // as HLS, picture untouched. Audio this browser can decode is sent as it is too; the rest
+  // becomes stereo AAC on the way. A browser can be wrong about what it decodes: after an
+  // error the stream is asked again as AAC.
   const [keepFailed, setKeepFailed] = useState(false);
-  const keep = !keepFailed && canDecode(media.audio[audio]?.codec) ? "&keep=true" : "";
-  const src = remux ? `/api/videos/${videoId}/remux?t=${base}&a=${audio}${keep}` : `/api/videos/${videoId}/stream`;
-  const now = useCallback(() => base + (video.current?.currentTime ?? 0), [base]);
+  const [failed, setFailed] = useState(false);
+  const packaged = media.playback.mode === "remux" || audio !== 0;
+  const keep = !keepFailed && canDecode(media.audio[audio]?.codec);
+  const src = packaged
+    ? `/api/videos/${videoId}/hls/${audio}${keep ? "k" : ""}/index.m3u8`
+    : `/api/videos/${videoId}/stream`;
+  const now = useCallback(() => video.current?.currentTime ?? 0, []);
+  // Kept in a ref so the last position is still known once the video is gone.
+  const position = useRef(resumeAt);
+
+  const fail = useCallback(() => (keep ? setKeepFailed(true) : setFailed(true)), [keep]);
+
+  // The stream starts where the film is: where it was left, or where it was when the audio changed.
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    const from = position.current;
+    // Safari plays HLS itself, and is the better judge of what it can decode.
+    const itself =
+      !packaged || (navigator.vendor.startsWith("Apple") && v.canPlayType("application/vnd.apple.mpegurl"));
+    if (itself) {
+      const start = () => {
+        if (from) v.currentTime = from;
+      };
+      v.addEventListener("loadedmetadata", start, { once: true });
+      v.src = src;
+      return () => v.removeEventListener("loadedmetadata", start);
+    }
+    let gone = false;
+    let hls: Hls | undefined;
+    void import("hls.js/light").then(({ default: Hls }) => {
+      if (gone) return;
+      // The segments need no conversion, so nothing is worth a worker (which the page's policy forbids).
+      hls = new Hls({ startPosition: from, manifestLoadingTimeOut: 60_000, enableWorker: false });
+      let recovered = false;
+      hls.on(Hls.Events.ERROR, (_, problem) => {
+        if (!problem.fatal) return;
+        // One decoding hiccup can be got over; a second one, or anything else, cannot.
+        if (problem.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
+          recovered = true;
+          hls?.recoverMediaError();
+        } else fail();
+      });
+      hls.loadSource(src);
+      hls.attachMedia(v);
+    });
+    return () => {
+      gone = true;
+      hls?.destroy();
+    };
+  }, [src, packaged, fail]);
 
   const seek = useCallback(
     (to: number) => {
       const t = Math.min(Math.max(0, to), Math.max(0, duration - 2));
       setTime(t);
-      if (remux) {
-        setBase(t);
-        setWaiting(true);
-      } else if (video.current) video.current.currentTime = t;
+      if (video.current) video.current.currentTime = t;
     },
-    [remux, duration],
+    [duration],
   );
 
   const toggle = useCallback(() => {
@@ -150,13 +195,22 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   // --- Subtitles -----------------------------------------------------------
   const [prefs, setPrefs] = useSubtitlePrefs();
   const [offset, setOffset] = useState(() => loadOffset(videoId));
-  const mainTrack = trackFor(media.subtitles, prefs.main);
-  const secondTrack = trackFor(media.subtitles, prefs.second);
+  // A film in the viewer's own language plays without subtitles, unless they ask for them on this film.
+  const [asked, setAsked] = useState(false);
+  const own = prefs.main !== null && media.audio[audio]?.spoken === prefs.main;
+  const shown = own && !asked ? { ...prefs, main: null, second: null } : prefs;
+  const mainTrack = trackFor(media.subtitles, shown.main);
+  const secondTrack = trackFor(media.subtitles, shown.second);
   const mainCues = useQuery(cuesQuery(videoId, mainTrack)).data;
   const secondCues = useQuery(cuesQuery(videoId, secondTrack)).data;
   const [lines, setLines] = useState({ main: "", second: "" });
 
-  const updatePrefs = (patch: Partial<SubtitlePrefs>) => setPrefs({ ...prefs, ...patch });
+  const updatePrefs = (patch: Partial<SubtitlePrefs>) => {
+    // Turning them off again on such a film says nothing about the next one.
+    if (own && patch.main === null) return setAsked(false);
+    if (own && (patch.main !== undefined || patch.second !== undefined)) setAsked(true);
+    setPrefs({ ...prefs, ...patch });
+  };
   const updateOffset = (next: number) => {
     const rounded = Math.round(next * 10) / 10;
     setOffset(rounded);
@@ -180,8 +234,6 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   }, [mainCues, secondCues, offset, now]);
 
   // --- Progress ------------------------------------------------------------
-  // Kept in a ref so the last position is still known once the video is gone.
-  const position = useRef(resumeAt);
   const persist = useCallback(() => {
     if (position.current > 0) saveProgress(videoId, { position: position.current, duration });
   }, [videoId, duration]);
@@ -255,7 +307,7 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const full = mode === "full";
   const silent = sound.muted || sound.volume === 0;
   const VolumeIcon = silent ? VolumeX : sound.volume < 0.5 ? Volume1 : Volume2;
-  const subtitleLabel = [prefs.main, prefs.second]
+  const subtitleLabel = [shown.main, shown.second]
     .filter((lang) => trackFor(media.subtitles, lang))
     .map((lang) => lang?.toUpperCase())
     .join(" + ");
@@ -265,23 +317,17 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
       {/* biome-ignore lint/a11y/useMediaCaption: subtitles are drawn by the player itself */}
       <video
         ref={video}
-        src={src}
         autoPlay
         playsInline
         onClick={toggle}
         onDoubleClick={full ? toggleFullscreen : undefined}
-        onLoadedMetadata={(e) => {
-          if (!remux && resumeAt && e.currentTarget.currentTime < 1) e.currentTarget.currentTime = resumeAt;
-        }}
         onTimeUpdate={() => {
+          // A stream that is only just opening is at zero, which is not where the film is.
+          if (video.current?.readyState === 0) return;
           position.current = now();
           setTime(position.current);
         }}
-        onError={() => {
-          if (!keep) return;
-          setBase(now());
-          setKeepFailed(true);
-        }}
+        onError={fail}
         onWaiting={() => setWaiting(true)}
         onPlaying={() => setWaiting(false)}
         onCanPlay={() => setWaiting(false)}
@@ -296,7 +342,8 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
         }}
       />
 
-      {waiting && <LoaderCircle className="stage-wait" aria-label="Loading" />}
+      {failed && <p className="player-message">This browser cannot play this video.</p>}
+      {waiting && !failed && <LoaderCircle className="stage-wait" aria-label="Loading" />}
 
       <div
         className="subtitles"
@@ -354,7 +401,7 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
       </header>
 
       <footer className="stage-bottom">
-        <Scrubber videoId={videoId} time={time} duration={duration} live={!remux} preview={full} onSeek={seek} />
+        <Scrubber videoId={videoId} time={time} duration={duration} live={!packaged} preview={full} onSeek={seek} />
         <div className="controls">
           <button
             type="button"
@@ -428,14 +475,14 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
             </span>
           )}
           <span className="spacer" />
-          {full && remux && media.audio.length > 1 && (
+          {full && media.audio.length > 1 && (
             <label className="pill pill-select" title="Audio track">
               <AudioLines aria-hidden="true" />
               <select
                 aria-label="Audio track"
                 value={audio}
                 onChange={(e) => {
-                  setBase(now());
+                  setKeepFailed(false);
                   setAudio(Number(e.currentTarget.value));
                 }}
               >
@@ -497,7 +544,7 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
       {full && panelOpen && (
         <SubtitlePanel
           tracks={media.subtitles}
-          prefs={prefs}
+          prefs={shown}
           offset={offset}
           onPrefs={updatePrefs}
           onOffset={updateOffset}

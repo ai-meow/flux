@@ -101,7 +101,10 @@ function You() {
   return (
     <>
       <Card title="Subtitles">
-        <p className="muted">Used on every film that has these languages, on all your devices.</p>
+        <p className="muted">
+          Used on every film that has these languages, on all your devices. A film spoken in your main language plays
+          without them.
+        </p>
         {language("Main line", "main")}
         {language("Second line", "second")}
         <Field label="Size">

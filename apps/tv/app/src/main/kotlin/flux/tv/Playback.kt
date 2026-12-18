@@ -72,7 +72,7 @@ class Playback(context: Context, private val session: Session, private val video
         private set
     var aspect by mutableFloatStateOf(16f / 9f)
         private set
-    var audio by mutableIntStateOf(0)
+    var audio by mutableIntStateOf(media.audioDefault)
         private set
 
     /** Where the repackaged stream starts, in seconds; null while the file plays as it is. */
@@ -113,6 +113,8 @@ class Playback(context: Context, private val session: Session, private val video
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             // Subtitles are drawn by the app, two lines at once, from the server's cues.
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            // The film's own language plays, whatever the file puts first.
+            .setPreferredAudioLanguage(langCode(media.audio.getOrNull(media.audioDefault)?.lang))
             .build()
         player.addListener(listener)
         player.playWhenReady = true
