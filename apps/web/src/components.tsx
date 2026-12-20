@@ -183,7 +183,9 @@ export function episodeQueue(show: Show, episodeId: number): Playable[] {
     0,
     show.episodes.findIndex((e) => e.id === episodeId),
   );
-  return show.episodes.slice(from).map((e) => ({ videoId: e.videoId, title: show.title, detail: episodeLabel(e) }));
+  return show.episodes
+    .slice(from)
+    .map((e) => ({ videoId: e.videoId, title: show.title, detail: episodeLabel(e), showId: show.id, episodeId: e.id }));
 }
 
 /** Plays what a home card stands for: the film, or the episode and those after it. */

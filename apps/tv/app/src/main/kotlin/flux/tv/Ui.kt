@@ -120,6 +120,7 @@ object Icons {
     val Captions = icon("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2z M7 15h4m4 0h2M7 11h2m4 0h4")
     val AudioLines = icon("M2 10v3 M6 6v11 M10 3v18 M14 8v7 M18 5v13 M22 10v3")
     val Check = icon("M20 6 9 17l-5-5")
+    val ListVideo = icon("M21 5H3 M10 12H3 M10 19H3 M15 12.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997a1 1 0 0 1-1.517-.86z")
     private const val HEART = "M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"
     val Heart = icon(HEART)
     val HeartFilled = icon(HEART, filled = true)

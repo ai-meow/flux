@@ -9,6 +9,10 @@ export interface Playable {
   title: string;
   /** For an episode: "S01 E02 · Its title". */
   detail?: string;
+  /** For an episode: the show it belongs to, so the player can list the others. */
+  showId?: number;
+  /** For an episode: its own id, which is also where its picture is. */
+  episodeId?: number;
 }
 
 export interface PlayerApi {

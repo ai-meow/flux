@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -133,17 +134,61 @@ fun EpisodeBrowser(show: ShowCard, open: (Screen) -> Unit, change: (ShowCard, su
     }
 }
 
+internal val EpisodePanelWidth = 440.dp
+
+/** The show's episodes over the right of the picture, season by season, without leaving the player. Back closes it. */
 @Composable
-private fun EpisodeRow(episode: Episode) {
-    Row(Modifier.fillMaxWidth().background(Tokens.Panel).height(70.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun EpisodePanel(queue: List<Playable>, index: Int, onPick: (Int) -> Unit) {
+    val seasons = remember(queue) { queue.mapNotNull { it.episode }.groupBy { it.season }.toSortedMap() }
+    val current = queue[index].episode
+    var season by remember { mutableIntStateOf(current?.season ?: seasons.firstKey()) }
+    val episodes = seasons[season].orEmpty()
+    var picking by remember { mutableStateOf(false) }
+    val target = remember { FocusRequester() }
+    BackHandler(picking) { picking = false }
+    LaunchedEffect(picking, season) { target.tryFocus() }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.align(Alignment.CenterEnd).width(EpisodePanelWidth).fillMaxHeight().background(Tokens.Panel).padding(horizontal = 20.dp)) {
+            Label(if (picking) "Seasons" else "Episodes", Modifier.padding(top = 24.dp, bottom = 12.dp), style = Type.Heading)
+            if (picking) {
+                val numbers = seasons.keys.toList()
+                LazyColumn(state = rememberLazyListState(numbers.indexOf(season).coerceAtLeast(0)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(numbers, key = { it }) { number ->
+                        val modifier = if (number == season) Modifier.focusRequester(target) else Modifier
+                        Action(seasonName(number), { season = number; picking = false }, modifier.fillMaxWidth(), selected = number == season)
+                    }
+                }
+            } else {
+                if (seasons.size > 1) Action("${seasonName(season)}    ›    Change season", { picking = true }, Modifier.fillMaxWidth())
+                key(season) {
+                    // Opens on the episode being watched, or at the top of another season.
+                    val first = episodes.indexOf(current).coerceAtLeast(0)
+                    LazyColumn(state = rememberLazyListState(first), contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        items(episodes, key = { it.id }) { episode ->
+                            val modifier = if (episode == episodes[first]) Modifier.focusRequester(target) else Modifier
+                            Pressable({ onPick(queue.indexOfFirst { it.episode?.id == episode.id }) }, modifier.fillMaxWidth(), lift = 1.02f) {
+                                EpisodeRow(episode, Tokens.Raised, playing = episode == current)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(episode: Episode, fill: Color = Tokens.Panel, playing: Boolean = false) {
+    Row(Modifier.fillMaxWidth().background(fill).height(70.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.fillMaxHeight().width(124.dp).background(Tokens.Raised)) {
             AsyncImage(LocalApp.current.session.artwork("episode", episode.id, "still"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Label("${episode.number}. ${episode.title ?: "Episode ${episode.number}"}", style = Type.Title, lines = 1)
             val left = episode.progress?.takeIf { episode.seen?.done != true }?.let { "${((it.duration - it.position) / 60).toInt().coerceAtLeast(1)} min left" }
-            Label(facts(runtime(episode.runtime), left), style = Type.Small, color = Tokens.Muted, lines = 1)
+            if (playing) Label("Playing now", style = Type.Small, color = Tokens.Accent, lines = 1)
+            else Label(facts(runtime(episode.runtime), left), style = Type.Small, color = Tokens.Muted, lines = 1)
         }
-        episode.seen?.let { Box(Modifier.padding(end = 14.dp)) { Ring(it, 26.dp, onPicture = false) } }
+        episode.seen?.takeUnless { playing }?.let { Box(Modifier.padding(end = 14.dp)) { Ring(it, 26.dp, onPicture = false) } }
     }
 }
