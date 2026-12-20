@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { useState } from "react";
 import { showQuery, stillUrl } from "../api";
 import { episodeQueue, Ring } from "../components";
-import { runtime, seenOf } from "../format";
+import { episodeSeen, runtime } from "../format";
 import { usePlayer } from "./context";
 
 interface Props {
@@ -14,6 +14,11 @@ interface Props {
 }
 
 const seasonName = (n: number) => (n === 0 ? "Specials" : `Season ${n}`);
+
+// A stable ref centers only when the current row mounts, never on playback ticks.
+function centerCurrent(row: HTMLLIElement | null) {
+  row?.scrollIntoView({ block: "center" });
+}
 
 /** The show's episodes, season by season, without leaving the player. */
 export function EpisodePanel({ showId, videoId, onClose }: Props) {
@@ -47,14 +52,14 @@ export function EpisodePanel({ showId, videoId, onClose }: Props) {
           ))}
         </p>
       )}
-      <ol className="episodes">
+      <ol key={season} className="episodes">
         {show?.episodes
           .filter((e) => e.season === season)
           .map((episode) => {
             const current = episode.videoId === videoId;
-            const seen = seenOf(episode.progress);
+            const seen = episodeSeen(episode.progress);
             return (
-              <li key={episode.id} ref={current ? (li) => li?.scrollIntoView({ block: "center" }) : undefined}>
+              <li key={episode.id} ref={current ? centerCurrent : undefined}>
                 <button
                   type="button"
                   className="episode"

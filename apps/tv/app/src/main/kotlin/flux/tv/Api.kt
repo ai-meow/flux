@@ -176,11 +176,12 @@ data class MovieCard(
     val directors: List<String>,
     val cast: List<String>,
 ) {
-    val seen get() = progress?.let { Seen(it.fraction, it.fraction >= SEEN) }?.takeIf { it.fraction > 0.01f }
+    val seen get() = progress?.let { Seen(it.fraction, it.fraction >= MOVIE_SEEN) }?.takeIf { it.fraction > 0.01f }
 }
 
-/** From here on a film or episode counts as seen, as on the server. */
-const val SEEN = 0.95f
+/** Match the server, allowing for closing credits on short episodes. */
+private const val MOVIE_SEEN = 0.95f
+private const val EPISODE_SEEN = 0.90f
 
 /** Where someone stands with a film, an episode, a season or a show. `left` counts episodes. */
 data class Seen(val fraction: Float, val done: Boolean, val left: Int? = null)
@@ -225,7 +226,7 @@ data class Episode(
     val runtime: Int?,
     val progress: Progress?,
 ) {
-    val seen get() = progress?.let { Seen(it.fraction, it.fraction >= SEEN) }?.takeIf { it.fraction > 0.01f }
+    val seen get() = progress?.let { Seen(it.fraction, it.fraction >= EPISODE_SEEN) }?.takeIf { it.fraction > 0.01f }
     val code get() = "S%02d E%02d".format(season, number)
     val label get() = if (title != null) "$code · $title" else code
 }

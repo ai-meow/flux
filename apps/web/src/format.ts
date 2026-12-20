@@ -7,13 +7,13 @@ export interface Seen {
   left?: number;
 }
 
-/** From here on a film or episode counts as seen, as on the server. */
-const SEEN = 0.95;
+/** Leave room for closing credits on short episodes, as on the server. */
+export const episodeSeen = (progress: Progress | null) => seenOf(progress, 0.9);
 
-export function seenOf(progress: Progress | null): Seen | null {
+export function seenOf(progress: Progress | null, threshold = 0.95): Seen | null {
   if (!progress || progress.duration <= 0) return null;
   const fraction = Math.min(1, progress.position / progress.duration);
-  return fraction > 0.01 ? { fraction, done: fraction >= SEEN } : null;
+  return fraction > 0.01 ? { fraction, done: fraction >= threshold } : null;
 }
 
 /** For several episodes: a season, or a whole show. */
