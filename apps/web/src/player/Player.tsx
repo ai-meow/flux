@@ -24,7 +24,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cuesQuery, type Media, mediaQuery, type SubtitlePrefs, saveProgress, stillUrl } from "../api";
 import { clock, langName } from "../format";
-import { useSubtitlePrefs } from "../session";
+import { useSubtitlePrefs, useUser } from "../session";
 import { type Playable, type PlayerMode, usePlayer } from "./context";
 import { EpisodePanel } from "./EpisodePanel";
 import { Scrubber } from "./Scrubber";
@@ -74,6 +74,26 @@ function canDecode(codec: string | undefined): boolean {
   return !!name && document.createElement("video").canPlayType(`audio/mp4; codecs="${name}"`) !== "";
 }
 
+// A reload can beat the final progress PUT, and the server deliberately skips
+// very short starts and credits. Only this tab and viewer get the exact seek.
+function reloadPosition(key: string, media: Media) {
+  try {
+    const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    const saved = JSON.parse(sessionStorage.getItem("flux.reload") ?? "null");
+    if (
+      navigation?.type === "reload" &&
+      saved?.key === key &&
+      Date.now() - saved.at < 60_000 &&
+      saved.position > 0 &&
+      saved.position < media.playback.duration
+    )
+      return Number(saved.position);
+  } catch {
+    // Storage can be disabled.
+  }
+  return media.resumeAt;
+}
+
 function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const player = usePlayer();
   const queryClient = useQueryClient();
@@ -81,19 +101,21 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const stage = useRef<HTMLDivElement>(null);
   const { videoId } = item;
   const { duration } = media.playback;
-  const [resumeAt] = useState(media.resumeAt);
+  const reloadKey = `${useUser().id}:${videoId}`;
+  const [resumeAt] = useState(() => reloadPosition(reloadKey, media));
   // The film's own language plays, whatever the file puts first.
   const [audio, setAudio] = useState(media.audioDefault);
   const [time, setTime] = useState(resumeAt);
   const [paused, setPaused] = useState(false);
   const [waiting, setWaiting] = useState(true);
   const [idle, setIdle] = useState(false);
-  const [panel, setPanel] = useState<"subtitles" | "episodes" | null>(null);
+  const [panel, setPanel] = useState<"subtitles" | "episodes" | "speed" | null>(null);
+  const speedButton = useRef<HTMLButtonElement>(null);
   const [speed, setSpeed] = useState(1);
   const [sound, setSound] = useState(loadSound);
   // Full screen outlives the episode: the next one opens already in it.
   const [fullscreen, setFullscreen] = useState(() => document.fullscreenElement !== null);
-  const flip = useCallback((name: "subtitles" | "episodes") => setPanel((open) => (open === name ? null : name)), []);
+  const flip = useCallback((name: NonNullable<typeof panel>) => setPanel((open) => (open === name ? null : name)), []);
 
   // A file the browser opens as it is plays with its first audio track. Anything else comes
   // as HLS, picture untouched. Audio this browser can decode is sent as it is too; the rest
@@ -245,12 +267,33 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   }, [videoId, duration]);
 
   useEffect(() => {
+    const onHide = () => {
+      const v = video.current;
+      if (!v?.readyState || v.ended) return;
+      position.current = v.currentTime;
+      persist();
+      try {
+        sessionStorage.setItem(
+          "flux.reload",
+          JSON.stringify({ key: reloadKey, position: v.currentTime, at: Date.now() }),
+        );
+      } catch {
+        // The server save still works without session storage.
+      }
+    };
+    try {
+      sessionStorage.removeItem("flux.reload");
+    } catch {
+      // Storage can be disabled.
+    }
+    window.addEventListener("pagehide", onHide);
     const timer = setInterval(() => !video.current?.paused && persist(), 10_000);
     return () => {
+      window.removeEventListener("pagehide", onHide);
       clearInterval(timer);
       persist();
     };
-  }, [persist]);
+  }, [persist, reloadKey]);
 
   useEffect(
     () => () => {
@@ -298,7 +341,11 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
         s: () => flip("subtitles"),
         e: () => item.showId !== undefined && flip("episodes"),
         n: player.next,
-        Escape: () => (panel ? setPanel(null) : player.setMode("mini")),
+        Escape: () => {
+          if (!panel) return player.setMode("mini");
+          if (panel === "speed") speedButton.current?.focus();
+          setPanel(null);
+        },
       };
       const action = actions[e.key];
       if (!action) return;
@@ -317,6 +364,19 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
       window.removeEventListener("keyup", onKeyUp);
     };
   }, [mode, toggle, seek, now, player, panel, item.showId, flip, sound, changeSound, toggleFullscreen, wake]);
+
+  useEffect(() => {
+    if (panel !== "speed") return;
+    const dismiss = (event: Event) => {
+      if (!speedButton.current?.parentElement?.contains(event.target as Node)) setPanel(null);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [panel]);
 
   const hidden = idle && !paused && !panel;
   // Offered while it can still save a few seconds, not in a stretch's last moments.
@@ -537,17 +597,39 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
           )}
           {full && (
             <>
-              <label className="pill pill-select" title="Speed">
-                <Gauge aria-hidden="true" />
-                <select aria-label="Speed" value={speed} onChange={(e) => setSpeed(Number(e.currentTarget.value))}>
-                  {SPEEDS.map((value) => (
-                    <option key={value} value={value}>
-                      {value}×
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown aria-hidden="true" className="chevron" />
-              </label>
+              <div className="speed-picker">
+                <button
+                  type="button"
+                  ref={speedButton}
+                  className="pill"
+                  aria-label="Speed"
+                  title="Speed"
+                  aria-expanded={panel === "speed"}
+                  onClick={() => flip("speed")}
+                >
+                  <Gauge aria-hidden="true" />
+                  {speed}×
+                  <ChevronDown aria-hidden="true" className="chevron" />
+                </button>
+                {panel === "speed" && (
+                  <fieldset className="speed-options" aria-label="Playback speed">
+                    {SPEEDS.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={value === speed}
+                        onClick={() => {
+                          setSpeed(value);
+                          setPanel(null);
+                          speedButton.current?.focus();
+                        }}
+                      >
+                        {value}×
+                      </button>
+                    ))}
+                  </fieldset>
+                )}
+              </div>
               <button
                 type="button"
                 className={`pill${subtitleLabel ? " pill-on" : ""}`}

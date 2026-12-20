@@ -14,11 +14,13 @@ use crate::{
     State,
 };
 
+pub const EPISODE_SEEN: f64 = 0.90;
+
 pub const CARD: &str = "SELECT s.*, s.logo_url IS NOT NULL AS has_logo,
                                (SELECT COUNT(DISTINCT season) FROM episodes e WHERE e.show_id = s.id AND season > 0) AS seasons,
                                (SELECT COUNT(*) FROM episodes e WHERE e.show_id = s.id) AS episodes,
                                (SELECT COUNT(*) FROM episodes e JOIN progress p ON p.video_id = e.video_id AND p.user_id = :user
-                                 WHERE e.show_id = s.id AND p.position_s >= p.duration_s * 0.95) AS watched,
+                                 WHERE e.show_id = s.id AND p.position_s >= p.duration_s * 0.90) AS watched,
                                EXISTS (SELECT 1 FROM episodes e JOIN progress p ON p.video_id = e.video_id AND p.user_id = :user
                                         WHERE e.show_id = s.id) AS started,
                                EXISTS (SELECT 1 FROM likes l WHERE l.user_id = :user AND l.kind = 'show' AND l.item_id = s.id) AS liked
@@ -66,7 +68,7 @@ fn finished(episode: &Value) -> bool {
     position
         .as_f64()
         .zip(duration.as_f64())
-        .is_some_and(|(p, d)| p >= d * 0.95)
+        .is_some_and(|(p, d)| p >= d * EPISODE_SEEN)
 }
 
 type Watched = (Value, Option<String>);
@@ -167,4 +169,34 @@ pub async fn detail(
         })
         .await?;
     show.ok_or(AppError::NotFound).map(Json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn episodes_stopped_at_credits_count_as_watched_and_advance() {
+        let db = crate::db::Db::open(std::path::Path::new(":memory:")).unwrap();
+        db.call(|conn| {
+            conn.execute_batch(
+                "INSERT INTO users (id, name, password_hash, role) VALUES (1, 'Viewer', '', 'user');
+                 INSERT INTO videos (id, path) VALUES (1, '/1'), (2, '/2');
+                 INSERT INTO shows (id, title, sort_title) VALUES (1, 'Show', 'show');
+                 INSERT INTO episodes (id, show_id, video_id, season, number) VALUES (1,1,1,1,1), (2,1,2,1,2);
+                 INSERT INTO progress (user_id, video_id, position_s, duration_s) VALUES (1,1,1349,1500);",
+            )?;
+            let check = |watched: i64, next: i64| -> rusqlite::Result<()> {
+                let show = conn.query_row(CARD, named_params! { ":user": 1 }, card)?;
+                assert_eq!(show["watched"], watched);
+                assert_eq!(up_next(conn, 1, 1)?.unwrap().0["id"], next);
+                Ok(())
+            };
+            check(0, 1)?;
+            conn.execute("UPDATE progress SET position_s = 1350", [])?;
+            check(1, 2)
+        })
+        .await
+        .unwrap();
+    }
 }

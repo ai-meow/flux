@@ -49,7 +49,7 @@ export function MoviePage() {
             <button
               type="button"
               className="button button-primary"
-              onClick={() => player.play([{ videoId: movie.videoId, title: movie.title }])}
+              onClick={() => player.play([{ movieId: movie.id, videoId: movie.videoId, title: movie.title }])}
             >
               {resumable ? "Resume" : "Play"}
               <Ends at={endsAt(movie.runtime, resumable ? movie.progress : null)} />

@@ -4,16 +4,13 @@ import { createContext, use } from "react";
 export type PlayerMode = "full" | "mini" | "pip";
 
 /** One file to play, and what to call it on screen. */
-export interface Playable {
+export type Playable = {
   videoId: number;
   title: string;
-  /** For an episode: "S01 E02 · Its title". */
-  detail?: string;
-  /** For an episode: the show it belongs to, so the player can list the others. */
-  showId?: number;
-  /** For an episode: its own id, which is also where its picture is. */
-  episodeId?: number;
-}
+} & (
+  | { movieId: number; showId?: never; episodeId?: never; detail?: never }
+  | { movieId?: never; showId: number; episodeId: number; detail: string }
+);
 
 export interface PlayerApi {
   /** Plays `queue[index]`, then what follows it. */

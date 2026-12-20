@@ -4,10 +4,10 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { type Episode, imageUrl, marks, showQuery, stillUrl } from "../api";
 import { Back, Ends, episodeQueue, Ring, seasonCount, Title, Toggle } from "../components";
-import { endsAt, episodeLabel, runtime, seenOf, seenOfMany, timeLeft } from "../format";
+import { endsAt, episodeLabel, episodeSeen, runtime, seenOfMany, timeLeft } from "../format";
 import { usePlayer } from "../player/context";
 
-const watched = (e: Episode) => seenOf(e.progress)?.done ?? false;
+const watched = (e: Episode) => episodeSeen(e.progress)?.done ?? false;
 
 export function ShowPage() {
   const id = Number(useParams().id);
@@ -161,7 +161,7 @@ export function ShowPage() {
 
 /** At the end of an episode's row: how much is left of it, or that it is seen. */
 function EpisodeState({ episode }: { episode: Episode }) {
-  const seen = seenOf(episode.progress);
+  const seen = episodeSeen(episode.progress);
   if (!seen) return null;
   return (
     <span className="episode-state">

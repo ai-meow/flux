@@ -193,10 +193,10 @@ export function usePlayItem() {
   const player = usePlayer();
   const queryClient = useQueryClient();
   return async (item: WatchItem) => {
-    if (item.kind === "movie") return player.play([{ videoId: item.videoId, title: item.title }]);
+    if (item.kind === "movie") return player.play([{ movieId: item.id, videoId: item.videoId, title: item.title }]);
     const show = await queryClient.fetchQuery(showQuery(item.id));
     const episode = show.episodes.find((e) => e.videoId === item.videoId);
-    player.play(episode ? episodeQueue(show, episode.id) : [item]);
+    if (episode) player.play(episodeQueue(show, episode.id));
   };
 }
 

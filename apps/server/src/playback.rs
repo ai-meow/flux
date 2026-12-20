@@ -61,20 +61,22 @@ pub async fn media(
 ) -> ApiResult<Json<Value>> {
     let (path, probe) = located(&state, id).await?;
     let playback = media::playback(&path, &probe);
-    let position = state
+    let (position, is_episode) = state
         .db
         .call(move |conn| {
             conn.query_row(
-                "SELECT position_s FROM progress WHERE user_id = ?1 AND video_id = ?2",
+                "SELECT position_s, EXISTS (SELECT 1 FROM episodes WHERE video_id = ?2)
+                 FROM progress WHERE user_id = ?1 AND video_id = ?2",
                 (user.id, id),
-                |r| r.get::<_, f64>(0),
+                |r| Ok((r.get::<_, f64>(0)?, r.get::<_, bool>(1)?)),
             )
             .optional()
         })
         .await?
-        .unwrap_or(0.0);
+        .unwrap_or_default();
     // Resume, unless barely started or nearly finished.
-    let resume_at = if position > 30.0 && position < playback.duration * 0.95 {
+    let threshold = if is_episode { crate::shows::EPISODE_SEEN } else { 0.95 };
+    let resume_at = if position > 30.0 && position < playback.duration * threshold {
         position
     } else {
         0.0

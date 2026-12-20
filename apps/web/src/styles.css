@@ -1581,11 +1581,45 @@ main > .settings {
   outline-offset: 2px;
 }
 
-.pill-select .chevron {
+.pill .chevron {
   width: 16px;
   height: 16px;
   color: var(--soft);
   pointer-events: none;
+}
+
+.speed-picker {
+  position: relative;
+}
+
+.speed-options {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  inset-inline: 0;
+  display: grid;
+  padding: 6px;
+  max-height: 55cqh;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+}
+
+.speed-options button {
+  padding: 9px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-options button:hover {
+  background: var(--raised);
+}
+
+.speed-options button[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .volume {
