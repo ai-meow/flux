@@ -50,6 +50,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const setMode = useCallback(
     (next: PlayerMode) => {
+      // Full screen belongs to the full player only.
+      if (next !== "full" && document.fullscreenElement) void document.exitFullscreen();
       if (next !== "pip") {
         pipWindow.current?.close();
         dock();
@@ -94,11 +96,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     host.className = `player player-${mode}`;
   }, [host, mode]);
 
+  // The element stays where it is from one episode to the next: taking it out would end full screen.
   useEffect(() => {
     if (!playing) host.remove();
     else if (!host.isConnected) document.body.append(host);
-    return () => host.remove();
   }, [host, playing]);
+  useEffect(() => () => host.remove(), [host]);
 
   const item = playing?.queue[playing.index];
   return (

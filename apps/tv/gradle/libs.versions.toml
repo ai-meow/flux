@@ -2,7 +2,7 @@
 agp = "9.5.3"
 kotlin = "2.5.0"
 compose-bom = "2026.12.00"
-activity = "1.13.0"
+activity = "1.13.1"
 media3 = "1.11.1"
 coil = "3.7.0"
 okhttp = "5.5.1"

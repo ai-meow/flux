@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronLeft,
   Gauge,
+  ListVideo,
   LoaderCircle,
   Maximize,
   Minimize,
@@ -21,10 +22,11 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cuesQuery, type Media, mediaQuery, type SubtitlePrefs, saveProgress } from "../api";
+import { cuesQuery, type Media, mediaQuery, type SubtitlePrefs, saveProgress, stillUrl } from "../api";
 import { clock, langName } from "../format";
 import { useSubtitlePrefs } from "../session";
 import { type Playable, type PlayerMode, usePlayer } from "./context";
+import { EpisodePanel } from "./EpisodePanel";
 import { Scrubber } from "./Scrubber";
 import { SubtitlePanel } from "./SubtitlePanel";
 import { loadOffset, saveOffset, textAt, trackFor } from "./subtitles";
@@ -86,10 +88,12 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   const [paused, setPaused] = useState(false);
   const [waiting, setWaiting] = useState(true);
   const [idle, setIdle] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [panel, setPanel] = useState<"subtitles" | "episodes" | null>(null);
   const [speed, setSpeed] = useState(1);
   const [sound, setSound] = useState(loadSound);
-  const [fullscreen, setFullscreen] = useState(false);
+  // Full screen outlives the episode: the next one opens already in it.
+  const [fullscreen, setFullscreen] = useState(() => document.fullscreenElement !== null);
+  const flip = useCallback((name: "subtitles" | "episodes") => setPanel((open) => (open === name ? null : name)), []);
 
   // A file the browser opens as it is plays with its first audio track. Anything else comes
   // as HLS, picture untouched. Audio this browser can decode is sent as it is too; the rest
@@ -163,8 +167,10 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   }, []);
 
   const toggleFullscreen = useCallback(() => {
-    const doc = stage.current?.ownerDocument;
-    if (doc) void (doc.fullscreenElement ? doc.exitFullscreen() : stage.current?.requestFullscreen());
+    // The player's own element goes full screen, not this episode's: it stays when the next one starts.
+    const host = stage.current?.parentElement;
+    if (host)
+      void (host.ownerDocument.fullscreenElement ? host.ownerDocument.exitFullscreen() : host.requestFullscreen());
   }, []);
 
   const changeSound = useCallback((patch: Partial<typeof sound>) => {
@@ -274,9 +280,11 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
     if (mode !== "full") return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      // Fields and menus keep their own keys; a focused button keeps Space and Enter.
-      if (target.matches("input, select") || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (target.matches("button, a") && (e.key === " " || e.key === "Enter")) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // Space is play and pause wherever the focus is; a menu still opens with it.
+      const space = e.key === " " && !target.matches("select");
+      // Fields and menus keep their other keys, and Enter presses the focused button.
+      if (!space && (target.matches("input, select") || (target.matches("button, a") && e.key === "Enter"))) return;
       const actions: Record<string, () => void> = {
         " ": toggle,
         k: toggle,
@@ -287,9 +295,10 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
         m: () => changeSound({ muted: !sound.muted }),
         f: toggleFullscreen,
         p: () => player.setMode("pip"),
-        s: () => setPanelOpen((open) => !open),
+        s: () => flip("subtitles"),
+        e: () => item.showId !== undefined && flip("episodes"),
         n: player.next,
-        Escape: () => (panelOpen ? setPanelOpen(false) : player.setMode("mini")),
+        Escape: () => (panel ? setPanel(null) : player.setMode("mini")),
       };
       const action = actions[e.key];
       if (!action) return;
@@ -297,14 +306,24 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
       action();
       wake();
     };
+    // Some browsers press a focused button when Space is let go, whatever happened when it went down.
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === " " && (e.target as HTMLElement).matches("button, a")) e.preventDefault();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [mode, toggle, seek, now, player, panelOpen, sound, changeSound, toggleFullscreen, wake]);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [mode, toggle, seek, now, player, panel, item.showId, flip, sound, changeSound, toggleFullscreen, wake]);
 
-  const hidden = idle && !paused && !panelOpen;
+  const hidden = idle && !paused && !panel;
   // Offered while it can still save a few seconds, not in a stretch's last moments.
   const skip = media.skips.find((s) => time >= s.start && time < s.end - 3);
   const full = mode === "full";
+  // Where the Next button leads, shown above it: only the full player has the room.
+  const preview = full ? next?.episodeId : undefined;
   const silent = sound.muted || sound.volume === 0;
   const VolumeIcon = silent ? VolumeX : sound.volume < 0.5 ? Volume1 : Volume2;
   const subtitleLabel = [shown.main, shown.second]
@@ -433,14 +452,35 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
             <small aria-hidden="true">10</small>
           </button>
           {next && (
+            <span className="next">
+              <button
+                type="button"
+                className="round"
+                aria-label={`Next: ${next.detail ?? next.title}`}
+                title={preview ? undefined : `Next: ${next.detail ?? next.title} (N)`}
+                onClick={player.next}
+              >
+                <SkipForward aria-hidden="true" />
+              </button>
+              {preview && (
+                <span className="next-card" aria-hidden="true">
+                  <img src={stillUrl(preview)} alt="" />
+                  <small>Next episode</small>
+                  <strong>{next.detail}</strong>
+                </span>
+              )}
+            </span>
+          )}
+          {full && item.showId !== undefined && (
             <button
               type="button"
               className="round"
-              aria-label={`Next: ${next.detail ?? next.title}`}
-              title={`Next: ${next.detail ?? next.title} (N)`}
-              onClick={player.next}
+              aria-label="Episodes"
+              aria-expanded={panel === "episodes"}
+              title="Episodes (E)"
+              onClick={() => flip("episodes")}
             >
-              <SkipForward aria-hidden="true" />
+              <ListVideo aria-hidden="true" />
             </button>
           )}
           {full && (
@@ -511,9 +551,9 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
               <button
                 type="button"
                 className={`pill${subtitleLabel ? " pill-on" : ""}`}
-                aria-expanded={panelOpen}
+                aria-expanded={panel === "subtitles"}
                 title="Subtitles (S)"
-                onClick={() => setPanelOpen((open) => !open)}
+                onClick={() => flip("subtitles")}
               >
                 <Captions aria-hidden="true" />
                 {subtitleLabel || "Subtitles"}
@@ -541,14 +581,17 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
         </div>
       </footer>
 
-      {full && panelOpen && (
+      {full && panel === "episodes" && item.showId !== undefined && (
+        <EpisodePanel showId={item.showId} videoId={videoId} onClose={() => setPanel(null)} />
+      )}
+      {full && panel === "subtitles" && (
         <SubtitlePanel
           tracks={media.subtitles}
           prefs={shown}
           offset={offset}
           onPrefs={updatePrefs}
           onOffset={updateOffset}
-          onClose={() => setPanelOpen(false)}
+          onClose={() => setPanel(null)}
         />
       )}
     </div>

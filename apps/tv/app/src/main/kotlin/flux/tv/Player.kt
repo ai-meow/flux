@@ -64,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -87,11 +88,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.delay
 import java.io.IOException
 
-private enum class Panel { Subtitles, Audio }
+private enum class Panel { Subtitles, Audio, Episodes }
 
-/** Plays `queue[index]`, then asks for the next one. */
+/** Plays `queue[index]`, then asks for the next one, or for the one picked in the list of episodes. */
 @Composable
-fun Player(queue: List<Playable>, index: Int, restart: Boolean, user: User, onNext: () -> Unit, onClose: () -> Unit) {
+fun Player(queue: List<Playable>, index: Int, restart: Boolean, user: User, onPick: (index: Int, restart: Boolean) -> Unit, onClose: () -> Unit) {
     val app = LocalApp.current
     val item = queue[index]
     // The server looks inside the file the first time, which can take a moment.
@@ -108,7 +109,7 @@ fun Player(queue: List<Playable>, index: Int, restart: Boolean, user: User, onNe
         when {
             loaded == null -> Waiting()
             loaded.isFailure -> Problem(loaded.exceptionOrNull()?.message ?: "No answer from the server", onClose)
-            else -> Stage(item, loaded.getOrThrow(), restart, user, hasNext = index < queue.lastIndex, onNext, onClose)
+            else -> Stage(queue, index, loaded.getOrThrow(), restart, user, onPick, onClose)
         }
     }
 }
@@ -138,7 +139,11 @@ private fun Problem(message: String, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, hasNext: Boolean, onNext: () -> Unit, onClose: () -> Unit) {
+private fun Stage(queue: List<Playable>, index: Int, media: Media, restart: Boolean, user: User, onPick: (index: Int, restart: Boolean) -> Unit, onClose: () -> Unit) {
+    val item = queue[index]
+    val upNext = queue.getOrNull(index + 1)
+    val hasNext = upNext != null
+    val onNext = { onPick(index + 1, true) }
     val app = LocalApp.current
     val context = LocalContext.current
     val playback = remember { Playback(context, app.session, item.videoId, media, if (restart) 0.0 else media.resumeAt) }
@@ -186,6 +191,7 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
     val playButton = remember { FocusRequester() }
     val bar = remember { FocusRequester() }
     var landOn by remember { mutableStateOf(playButton) }
+    var onNextButton by remember { mutableStateOf(false) }
 
     val shown = { scrub ?: playback.position }
     val skip by remember { derivedStateOf { shown().let { at -> media.skips.firstOrNull { at >= it.start && at < it.end - 1 }?.takeIf { it.kind != "credits" || hasNext } } } }
@@ -280,7 +286,11 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
             contentAlignment = Alignment.Center,
         ) { Icon(if (playback.playing) Icons.Play else Icons.Pause, size = 36.dp) }
 
-        Box(Modifier.fillMaxSize().padding(end = if (panel == null) 0.dp else 350.dp)) {
+        Box(Modifier.fillMaxSize().padding(end = when (panel) {
+            null -> 0.dp
+            Panel.Episodes -> EpisodePanelWidth
+            else -> 350.dp
+        })) {
             Subtitles({ main.at(mainCues, playback.position) }, { second.at(secondCues, playback.position) }, user.subtitleSize, raised = controls && panel == null)
         }
 
@@ -315,13 +325,18 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
                     item.detail?.let { Label(it, color = Tokens.Soft, lines = 1) }
                 }
                 Column(Modifier.align(Alignment.BottomStart).animateEnterExit(comes(false), goes(false)).fillMaxWidth().padding(horizontal = Edge).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Where the Next button leads, while the remote is on it.
+                    AnimatedVisibility(onNextButton && upNext?.episode != null, enter = fadeIn(tween(120)), exit = fadeOut(tween(160))) {
+                        upNext?.episode?.let { NextCard(it) }
+                    }
                     Clock(shown, playback.duration)
                     TimeBar(shown, playback.duration, { scrub?.let { it - playback.position } }, Modifier.focusRequester(bar), playback::toggle, nudge)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Action(if (playback.playing) "Pause" else "Play", playback::toggle, Modifier.focusRequester(playButton), if (playback.playing) Icons.Pause else Icons.Play)
+                        if (hasNext) Action("Next episode", onNext, Modifier.onFocusChanged { onNextButton = it.isFocused }, Icons.SkipForward)
+                        if (queue.count { it.episode != null } > 1) Action("Episodes", { panel = Panel.Episodes }, icon = Icons.ListVideo)
                         if (media.subtitles.isNotEmpty()) Action("Subtitles", { panel = Panel.Subtitles }, icon = Icons.Captions, selected = main.track != null || second.track != null)
                         if (media.audio.size > 1) Action("Audio", { panel = Panel.Audio }, icon = Icons.AudioLines)
-                        if (hasNext) Action("Next episode", onNext, icon = Icons.SkipForward)
                     }
                 }
             }
@@ -339,6 +354,9 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
         ) {
             Box(Modifier.fillMaxSize()) {
                 when (open[0]) {
+                    Panel.Episodes -> EpisodePanel(queue, index) { picked ->
+                        if (picked == index) panel = null else onPick(picked, queue[picked].episode?.seen?.done == true)
+                    }
                     Panel.Subtitles -> SubtitlePanel(media.subtitles, main, second, Modifier.align(Alignment.CenterEnd))
                     Panel.Audio -> Choices("Audio", media.audio.mapIndexed { n, track ->
                         Choice(facts(langName(track.lang), track.title, track.codec.uppercase(), track.channels?.let { "$it ch" }), n == playback.audio) {
@@ -347,6 +365,18 @@ private fun Stage(item: Playable, media: Media, restart: Boolean, user: User, ha
                     })
                 }
             }
+        }
+    }
+}
+
+/** The episode the Next button leads to. */
+@Composable
+private fun NextCard(episode: Episode) {
+    Row(Modifier.width(400.dp).clip(RoundedCornerShape(Tokens.RadiusCard)).background(Tokens.Panel), verticalAlignment = Alignment.CenterVertically) {
+        AsyncImage(LocalApp.current.session.artwork("episode", episode.id, "still"), null, Modifier.width(160.dp).aspectRatio(16f / 9f).background(Tokens.Raised), contentScale = ContentScale.Crop)
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Label("Next episode", style = Type.Small, color = Tokens.Muted)
+            Label(episode.label, style = Type.Title, lines = 2)
         }
     }
 }

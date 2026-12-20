@@ -635,4 +635,4 @@ private fun Keycap(modifier: Modifier, text: String? = null, icon: ImageVector? 
 }
 
 /** Every episode of a show in order, as things to play one after the other. */
-fun episodeQueue(show: ShowCard, picture: String? = null) = show.episodes.sortedWith(compareBy({ it.season }, { it.number })).map { Playable(it.videoId, show.title, it.label, picture) }
+fun episodeQueue(show: ShowCard, picture: String? = null) = show.episodes.sortedWith(compareBy({ it.season }, { it.number })).map { Playable(it.videoId, show.title, it.label, picture, it) }

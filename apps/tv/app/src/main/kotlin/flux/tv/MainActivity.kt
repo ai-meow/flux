@@ -302,11 +302,11 @@ private fun Library(account: Account) {
                         index = top.index,
                         restart = top.restart,
                         user = account.user,
-                        // The next episode replaces this one, so Back returns to the show.
-                        onNext = {
+                        // Another episode replaces this one, so Back returns to the show.
+                        onPick = { index, restart ->
                             turn.start(opening = true, origin = null)
                             live = 1 - live
-                            stack[stack.lastIndex] = Screen.Play(top.queue, top.index + 1, restart = true)
+                            stack[stack.lastIndex] = Screen.Play(top.queue, index, restart)
                         },
                         onClose = back,
                     )

@@ -151,7 +151,8 @@ data class Progress(val position: Double, val duration: Double) {
 
 /** Something that can be played: a film, or one episode. */
 /** `picture` is shown while the film gets ready, so the screen is never an empty black. */
-data class Playable(val videoId: Long, val title: String, val detail: String? = null, val picture: String? = null)
+/** `episode` is what the player lists and announces: the show's other episodes are the rest of the queue. */
+data class Playable(val videoId: Long, val title: String, val detail: String? = null, val picture: String? = null, val episode: Episode? = null)
 
 data class MovieCard(
     val id: Long,

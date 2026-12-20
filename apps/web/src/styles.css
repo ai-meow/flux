@@ -1484,6 +1484,55 @@ main > .settings {
   fill: currentcolor;
 }
 
+/* Where the Next button leads, above it while the pointer or the keyboard is on it. */
+.next {
+  position: relative;
+  display: flex;
+}
+
+.next-card {
+  position: absolute;
+  bottom: calc(100% + 16px);
+  left: 0;
+  display: grid;
+  gap: 4px;
+  width: 280px;
+  padding: 10px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--panel);
+  box-shadow: 0 24px 60px rgb(from var(--black) r g b / 0.6);
+  font-size: 14px;
+  opacity: 0;
+  translate: 0 8px;
+  pointer-events: none;
+  transition:
+    opacity var(--release),
+    translate var(--release);
+}
+
+.next:is(:hover, :has(:focus-visible)) .next-card {
+  opacity: 1;
+  translate: none;
+}
+
+.next-card img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 6px;
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  object-fit: cover;
+}
+
+.next-card small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 /* "10" sits inside the turning arrow. */
 .skip-ten {
   position: relative;
@@ -1723,6 +1772,31 @@ main > .settings {
   border-radius: var(--radius-panel);
   background: var(--panel);
   overflow-y: auto;
+}
+
+/* The list scrolls under a title and seasons that stay put. */
+.panel-episodes {
+  width: min(460px, calc(100% - 32px));
+  overflow: hidden;
+}
+
+.panel-episodes .episodes {
+  margin: 0 -10px -10px;
+  overflow-y: auto;
+}
+
+.panel-episodes .episode {
+  grid-template-columns: 128px 1fr auto;
+  gap: 14px;
+  padding: 8px 10px;
+}
+
+.panel-episodes .episode:hover {
+  background: var(--raised);
+}
+
+.panel-episodes .episode[aria-current] strong {
+  color: var(--accent);
 }
 
 .panel-head {
