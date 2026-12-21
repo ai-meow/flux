@@ -4,6 +4,7 @@ import { clock } from "../format";
 interface Props {
   videoId: number;
   time: number;
+  target: number | null;
   duration: number;
   /** Seek while dragging. Off when each seek costs a new stream: then only the release seeks. */
   live: boolean;
@@ -16,12 +17,13 @@ interface Props {
 const STILL_STEP = 10;
 
 /** The time bar: drag or click to seek, hover to see what is there. */
-export function Scrubber({ videoId, time, duration, live, preview, onSeek }: Props) {
+export function Scrubber({ videoId, time, target, duration, live, preview, onSeek }: Props) {
   // Where the thumb is held during a drag that has not seeked yet.
   const [held, setHeld] = useState<number | null>(null);
   const [hover, setHover] = useState<{ time: number; ratio: number } | null>(null);
   const [still, setStill] = useState<number | null>(null);
-  const shown = held ?? time;
+  const shown = target ?? held ?? time;
+  const point = target === null ? hover : { time: target, ratio: target / duration };
 
   const release = () => {
     if (held === null) return;
@@ -37,6 +39,8 @@ export function Scrubber({ videoId, time, duration, live, preview, onSeek }: Pro
     return () => clearTimeout(timer);
   }, [bucket]);
 
+  const image = target !== null && preview ? Math.floor(target / STILL_STEP) * STILL_STEP : still;
+
   return (
     <div
       className="scrub"
@@ -47,10 +51,10 @@ export function Scrubber({ videoId, time, duration, live, preview, onSeek }: Pro
       }}
       onPointerLeave={() => setHover(null)}
     >
-      {hover && (
-        <div className="scrub-preview" style={{ "--at": hover.ratio } as React.CSSProperties}>
-          {still !== null && <img src={`/api/videos/${videoId}/still?t=${still}`} alt="" />}
-          <span>{clock(hover.time)}</span>
+      {point && (
+        <div className="scrub-preview" style={{ "--at": point.ratio } as React.CSSProperties}>
+          {image !== null && <img src={`/api/videos/${videoId}/still?t=${image}`} alt="" />}
+          <span>{clock(point.time)}</span>
         </div>
       )}
       <input

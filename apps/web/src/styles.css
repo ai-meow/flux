@@ -1536,6 +1536,8 @@ main > .settings {
 /* "10" sits inside the turning arrow. */
 .skip-ten {
   position: relative;
+  touch-action: none;
+  user-select: none;
 }
 
 .skip-ten svg {

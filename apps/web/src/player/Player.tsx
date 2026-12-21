@@ -30,6 +30,7 @@ import { EpisodePanel } from "./EpisodePanel";
 import { Scrubber } from "./Scrubber";
 import { SubtitlePanel } from "./SubtitlePanel";
 import { loadOffset, saveOffset, textAt, trackFor } from "./subtitles";
+import { useSeekHold } from "./useSeekHold";
 
 interface Props {
   item: Playable;
@@ -183,6 +184,8 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
     [duration],
   );
 
+  const { target: seekTarget, start, finish, button } = useSeekHold(video, duration, seek);
+
   const toggle = useCallback(() => {
     const v = video.current;
     if (v) void (v.paused ? v.play() : v.pause());
@@ -320,19 +323,23 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
   useEffect(() => () => clearTimeout(idleTimer.current), []);
 
   useEffect(() => {
-    if (mode !== "full") return;
+    if (mode !== "full") return finish();
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       // Space is play and pause wherever the focus is; a menu still opens with it.
       const space = e.key === " " && !target.matches("select");
+      if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !target.matches("select, input:not(.scrub input)")) {
+        e.preventDefault();
+        if (!e.repeat) start(e.key, e.key === "ArrowLeft" ? -10 : 10);
+        wake();
+        return;
+      }
       // Fields and menus keep their other keys, and Enter presses the focused button.
       if (!space && (target.matches("input, select") || (target.matches("button, a") && e.key === "Enter"))) return;
       const actions: Record<string, () => void> = {
         " ": toggle,
         k: toggle,
-        ArrowLeft: () => seek(now() - 10),
-        ArrowRight: () => seek(now() + 10),
         ArrowUp: () => changeSound({ volume: Math.min(1, sound.volume + 0.1), muted: false }),
         ArrowDown: () => changeSound({ volume: Math.max(0, sound.volume - 0.1) }),
         m: () => changeSound({ muted: !sound.muted }),
@@ -355,6 +362,7 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
     };
     // Some browsers press a focused button when Space is let go, whatever happened when it went down.
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") finish(e.key);
       if (e.key === " " && (e.target as HTMLElement).matches("button, a")) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
@@ -363,7 +371,7 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [mode, toggle, seek, now, player, panel, item.showId, flip, sound, changeSound, toggleFullscreen, wake]);
+  }, [mode, toggle, start, finish, player, panel, item.showId, flip, sound, changeSound, toggleFullscreen, wake]);
 
   useEffect(() => {
     if (panel !== "speed") return;
@@ -378,7 +386,7 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
     };
   }, [panel]);
 
-  const hidden = idle && !paused && !panel;
+  const hidden = idle && !paused && !panel && seekTarget === null;
   // Offered while it can still save a few seconds, not in a stretch's last moments.
   const skip = media.skips.find((s) => time >= s.start && time < s.end - 3);
   const full = mode === "full";
@@ -480,7 +488,15 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
       </header>
 
       <footer className="stage-bottom">
-        <Scrubber videoId={videoId} time={time} duration={duration} live={!packaged} preview={full} onSeek={seek} />
+        <Scrubber
+          videoId={videoId}
+          time={time}
+          target={seekTarget}
+          duration={duration}
+          live={!packaged}
+          preview={full}
+          onSeek={seek}
+        />
         <div className="controls">
           <button
             type="button"
@@ -496,7 +512,7 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
             className="round skip-ten"
             aria-label="Back 10 seconds"
             title="Back 10 seconds (←)"
-            onClick={() => seek(now() - 10)}
+            {...button(-10)}
           >
             <RotateCcw aria-hidden="true" />
             <small aria-hidden="true">10</small>
@@ -506,7 +522,7 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
             className="round skip-ten"
             aria-label="Forward 10 seconds"
             title="Forward 10 seconds (→)"
-            onClick={() => seek(now() + 10)}
+            {...button(10)}
           >
             <RotateCw aria-hidden="true" />
             <small aria-hidden="true">10</small>
@@ -571,7 +587,7 @@ function Playback({ item, next, media, mode }: Props & { media: Media }) {
           )}
           {full && (
             <span className="clock">
-              {clock(time)} <span>/ {clock(duration)}</span>
+              {clock(seekTarget ?? time)} <span>/ {clock(duration)}</span>
             </span>
           )}
           <span className="spacer" />
